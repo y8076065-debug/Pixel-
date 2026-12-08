@@ -31,14 +31,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Insights
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -66,8 +68,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -82,24 +86,53 @@ import com.example.domain.model.UserPreferences
 import com.example.timer.TimerEngine
 import com.example.timer.TimerNotificationHelper
 import com.example.ui.calendar.CalendarScreen
+import com.example.ui.capture.QuickCaptureSheet
+import com.example.ui.capture.QuickCaptureViewModel
+import com.example.ui.capture.QuickInboxScreen
 import com.example.ui.components.ActiveSessionMiniBar
 import com.example.ui.components.LittleDaysBackdrop
 import com.example.ui.components.NotificationRationaleDialog
+import com.example.ui.countdowns.CountdownsScreen
+import com.example.ui.focus.FocusScreen
+import com.example.ui.goals.GoalsScreen
 import com.example.ui.home.HomeScreen
 import com.example.ui.insights.InsightsScreen
+import com.example.ui.inspiration.InspirationScreen
+import com.example.ui.journal.JournalScreen
+import com.example.ui.library.LibraryScreen
+import com.example.ui.memories.MemoryLaneScreen
+import com.example.ui.mood.MoodEnergyScreen
 import com.example.ui.navigation.CalendarRoute
+import com.example.ui.navigation.CountdownsRoute
+import com.example.ui.navigation.FocusRoute
+import com.example.ui.navigation.GoalsRoute
 import com.example.ui.navigation.HomeRoute
 import com.example.ui.navigation.InsightsRoute
+import com.example.ui.navigation.InspirationRoute
+import com.example.ui.navigation.JournalRoute
+import com.example.ui.navigation.LibraryRoute
+import com.example.ui.navigation.MemoryLaneRoute
+import com.example.ui.navigation.MoodEnergyRoute
 import com.example.ui.navigation.OnboardingRoute
+import com.example.ui.navigation.PlannerRoute
+import com.example.ui.navigation.QuickInboxRoute
+import com.example.ui.navigation.SearchRoute
 import com.example.ui.navigation.SettingsRoute
 import com.example.ui.navigation.TaskEditorRoute
 import com.example.ui.navigation.TimerRoute
+import com.example.ui.navigation.WidgetsCustomizeRoute
+import com.example.ui.navigation.WrappedRoute
 import com.example.ui.onboarding.OnboardingScreen
+import com.example.ui.planner.PlannerScreen
+import com.example.ui.search.SearchResultType
+import com.example.ui.search.SearchScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.task.TaskEditorScreen
 import com.example.ui.theme.LittleDaysTheme
 import com.example.ui.theme.LocalDesignTokens
 import com.example.ui.timer.TimerScreen
+import com.example.ui.widgets.WidgetsCustomizeScreen
+import com.example.ui.wrapped.WrappedScreen
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.launch
@@ -163,15 +196,18 @@ fun LittleDaysRoot(
   timerEngine: TimerEngine,
   openTimerRequested: Boolean,
   onConsumedOpenTimerRequest: () -> Unit,
+  quickCaptureViewModel: QuickCaptureViewModel = hiltViewModel(),
 ) {
   val navController = rememberNavController()
   val scope = rememberCoroutineScope()
   val snackbarHostState = remember { SnackbarHostState() }
   val activeTimer by timerEngine.activeTimer.collectAsStateWithLifecycle()
+  val quickCaptureState by quickCaptureViewModel.uiState.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val tokens = LocalDesignTokens.current
 
   var showNotifRationale by remember { mutableStateOf(false) }
+  var showQuickCaptureSheet by remember { mutableStateOf(false) }
 
   val notifPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -196,15 +232,32 @@ fun LittleDaysRoot(
     }
   }
 
+  fun navigateTopLevel(route: Any) {
+    navController.navigate(route) {
+      popUpTo(navController.graph.findStartDestination().id) {
+        saveState = true
+      }
+      launchSingleTop = true
+      restoreState = true
+    }
+  }
+
   val navItems =
     listOf(
       BottomNavItem(R.string.nav_home, HomeRoute, Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
       BottomNavItem(
-        R.string.nav_calendar,
-        CalendarRoute,
-        Icons.Filled.CalendarMonth,
-        Icons.Outlined.CalendarMonth,
-        "nav_calendar",
+        R.string.nav_planner,
+        PlannerRoute,
+        Icons.Filled.CalendarToday,
+        Icons.Outlined.CalendarToday,
+        "nav_planner",
+      ),
+      BottomNavItem(
+        R.string.nav_focus,
+        FocusRoute,
+        Icons.Filled.Timer,
+        Icons.Outlined.Timer,
+        "nav_focus",
       ),
       BottomNavItem(
         R.string.nav_insights,
@@ -214,11 +267,11 @@ fun LittleDaysRoot(
         "nav_insights",
       ),
       BottomNavItem(
-        R.string.nav_settings,
-        SettingsRoute,
-        Icons.Filled.Settings,
-        Icons.Outlined.Settings,
-        "nav_settings",
+        R.string.nav_library,
+        LibraryRoute,
+        Icons.Filled.CollectionsBookmark,
+        Icons.Outlined.CollectionsBookmark,
+        "nav_library",
       ),
     )
 
@@ -227,9 +280,10 @@ fun LittleDaysRoot(
   val isTopLevelScreen =
     currentDest != null &&
       (currentDest.hasRoute<HomeRoute>() ||
-        currentDest.hasRoute<CalendarRoute>() ||
+        currentDest.hasRoute<PlannerRoute>() ||
+        currentDest.hasRoute<FocusRoute>() ||
         currentDest.hasRoute<InsightsRoute>() ||
-        currentDest.hasRoute<SettingsRoute>())
+        currentDest.hasRoute<LibraryRoute>())
 
   LaunchedEffect(openTimerRequested) {
     if (openTimerRequested) {
@@ -298,29 +352,28 @@ fun LittleDaysRoot(
                       val selected =
                         when (item.route) {
                           HomeRoute -> currentDest.hasRoute<HomeRoute>()
-                          CalendarRoute -> currentDest.hasRoute<CalendarRoute>()
+                          PlannerRoute -> currentDest.hasRoute<PlannerRoute>()
+                          FocusRoute -> currentDest.hasRoute<FocusRoute>()
                           InsightsRoute -> currentDest.hasRoute<InsightsRoute>()
-                          SettingsRoute -> currentDest.hasRoute<SettingsRoute>()
+                          LibraryRoute -> currentDest.hasRoute<LibraryRoute>()
                           else -> false
                         }
                       NavigationBarItem(
                         selected = selected,
-                        onClick = {
-                          navController.navigate(item.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                              saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                          }
-                        },
+                        onClick = { navigateTopLevel(item.route) },
                         icon = {
                           Icon(
                             imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
                             contentDescription = stringResource(item.labelRes),
                           )
                         },
-                        label = { Text(stringResource(item.labelRes)) },
+                        label = {
+                          Text(
+                            text = stringResource(item.labelRes),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                        },
                         colors =
                           NavigationBarItemDefaults.colors(
                             indicatorColor = tokens.navIndicatorColor,
@@ -349,29 +402,28 @@ fun LittleDaysRoot(
                     val selected =
                       when (item.route) {
                         HomeRoute -> currentDest.hasRoute<HomeRoute>()
-                        CalendarRoute -> currentDest.hasRoute<CalendarRoute>()
+                        PlannerRoute -> currentDest.hasRoute<PlannerRoute>()
+                        FocusRoute -> currentDest.hasRoute<FocusRoute>()
                         InsightsRoute -> currentDest.hasRoute<InsightsRoute>()
-                        SettingsRoute -> currentDest.hasRoute<SettingsRoute>()
+                        LibraryRoute -> currentDest.hasRoute<LibraryRoute>()
                         else -> false
                       }
                     NavigationBarItem(
                       selected = selected,
-                      onClick = {
-                        navController.navigate(item.route) {
-                          popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
-                          }
-                          launchSingleTop = true
-                          restoreState = true
-                        }
-                      },
+                      onClick = { navigateTopLevel(item.route) },
                       icon = {
                         Icon(
                           imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
                           contentDescription = stringResource(item.labelRes),
                         )
                       },
-                      label = { Text(stringResource(item.labelRes)) },
+                      label = {
+                        Text(
+                          text = stringResource(item.labelRes),
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      },
                       colors =
                         NavigationBarItemDefaults.colors(
                           indicatorColor = tokens.navIndicatorColor,
@@ -424,6 +476,56 @@ fun LittleDaysRoot(
               },
               onRequestNotificationPermission = { requestNotificationPermissionWithRationale() },
               onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+              onOpenQuickCapture = { showQuickCaptureSheet = true },
+              onOpenQuickInbox = { navController.navigate(QuickInboxRoute) },
+              onOpenSearch = { navController.navigate(SearchRoute) },
+              onOpenWidgetsCustomize = { navController.navigate(WidgetsCustomizeRoute) },
+              onOpenPlanner = { navigateTopLevel(PlannerRoute) },
+              onOpenFocusRoom = { navigateTopLevel(FocusRoute) },
+              onOpenGoals = { navController.navigate(GoalsRoute) },
+              onOpenCountdowns = { navController.navigate(CountdownsRoute) },
+              onOpenInspiration = { navController.navigate(InspirationRoute) },
+            )
+          }
+
+          composable<PlannerRoute> {
+            PlannerScreen(
+              onAddTaskForDate = { epochDay ->
+                navController.navigate(TaskEditorRoute(targetEpochDay = epochDay))
+              },
+              onEditTask = { taskId ->
+                navController.navigate(TaskEditorRoute(taskId = taskId))
+              },
+              onOpenQuickCapture = { showQuickCaptureSheet = true },
+              onOpenQuickInbox = { navController.navigate(QuickInboxRoute) },
+              onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            )
+          }
+
+          composable<FocusRoute> {
+            FocusScreen(
+              onOpenTimer = {
+                navController.navigate(TimerRoute) { launchSingleTop = true }
+              },
+              onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            )
+          }
+
+          composable<InsightsRoute> { InsightsScreen() }
+
+          composable<LibraryRoute> {
+            LibraryScreen(
+              onOpenGoals = { navController.navigate(GoalsRoute) },
+              onOpenCountdowns = { navController.navigate(CountdownsRoute) },
+              onOpenJournal = { navController.navigate(JournalRoute) },
+              onOpenMemoryLane = { navController.navigate(MemoryLaneRoute) },
+              onOpenMoodEnergy = { navController.navigate(MoodEnergyRoute) },
+              onOpenWrapped = { navController.navigate(WrappedRoute) },
+              onOpenInspiration = { navController.navigate(InspirationRoute) },
+              onOpenQuickInbox = { navController.navigate(QuickInboxRoute) },
+              onOpenSearch = { navController.navigate(SearchRoute) },
+              onOpenWidgetsCustomize = { navController.navigate(WidgetsCustomizeRoute) },
+              onOpenSettings = { navController.navigate(SettingsRoute) },
             )
           }
 
@@ -435,8 +537,6 @@ fun LittleDaysRoot(
               onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
             )
           }
-
-          composable<InsightsRoute> { InsightsScreen() }
 
           composable<SettingsRoute> {
             SettingsScreen(
@@ -472,8 +572,108 @@ fun LittleDaysRoot(
               onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
             )
           }
+
+          composable<GoalsRoute> {
+            GoalsScreen(
+              onBack = { navController.popBackStack() },
+              onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            )
+          }
+
+          composable<CountdownsRoute> {
+            CountdownsScreen(
+              onBack = { navController.popBackStack() },
+              onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            )
+          }
+
+          composable<JournalRoute> {
+            JournalScreen(
+              onBack = { navController.popBackStack() },
+              onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            )
+          }
+
+          composable<MemoryLaneRoute> {
+            MemoryLaneScreen(
+              onBack = { navController.popBackStack() },
+              onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            )
+          }
+
+          composable<MoodEnergyRoute> {
+            MoodEnergyScreen(
+              onBack = { navController.popBackStack() },
+              onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            )
+          }
+
+          composable<WrappedRoute> {
+            WrappedScreen(
+              onBack = { navController.popBackStack() },
+              onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            )
+          }
+
+          composable<InspirationRoute> {
+            InspirationScreen(
+              onBack = { navController.popBackStack() },
+              onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            )
+          }
+
+          composable<QuickInboxRoute> {
+            QuickInboxScreen(
+              onNavigateBack = { navController.popBackStack() },
+              onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            )
+          }
+
+          composable<SearchRoute> {
+            SearchScreen(
+              onBack = { navController.popBackStack() },
+              onNavigateToResult = { result ->
+                when (result.type) {
+                  SearchResultType.TASK ->
+                    navController.navigate(TaskEditorRoute(taskId = result.recordId))
+                  SearchResultType.SUBTASK,
+                  SearchResultType.HABIT,
+                  SearchResultType.TIMELINE,
+                  SearchResultType.EVENT,
+                  SearchResultType.ROUTINE -> navigateTopLevel(PlannerRoute)
+                  SearchResultType.GOAL -> navController.navigate(GoalsRoute)
+                  SearchResultType.JOURNAL -> navController.navigate(JournalRoute)
+                  SearchResultType.MEMORY -> navController.navigate(MemoryLaneRoute)
+                  SearchResultType.CAPTURE -> navController.navigate(QuickInboxRoute)
+                  SearchResultType.SESSION -> navController.navigate(CalendarRoute)
+                }
+              },
+            )
+          }
+
+          composable<WidgetsCustomizeRoute> {
+            WidgetsCustomizeScreen(
+              onBack = { navController.popBackStack() },
+              onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            )
+          }
         }
       }
+    }
+
+    if (showQuickCaptureSheet) {
+      QuickCaptureSheet(
+        inboxCount = quickCaptureState.inboxCount,
+        onDismiss = { showQuickCaptureSheet = false },
+        onSaveCapture = { text, type ->
+          quickCaptureViewModel.addCapture(text, type)
+          scope.launch { snackbarHostState.showSnackbar("Saved to Quick Inbox") }
+        },
+        onOpenInbox = {
+          showQuickCaptureSheet = false
+          navController.navigate(QuickInboxRoute)
+        },
+      )
     }
 
     if (showNotifRationale) {

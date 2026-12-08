@@ -111,6 +111,9 @@ fun SettingsScreen(
   var showClearConfirm by remember { mutableStateOf(false) }
   var showAboutDialog by remember { mutableStateOf(false) }
   var showManageTagsDialog by remember { mutableStateOf(false) }
+  var showSelectiveExportDialog by remember { mutableStateOf(false) }
+  var showJournalPinDialog by remember { mutableStateOf(false) }
+  var pendingSelectiveFilter by remember { mutableStateOf<com.example.data.export.ExportFilterOptions?>(null) }
 
   val backupLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -118,11 +121,20 @@ fun SettingsScreen(
     }
   val restoreLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-      uri?.let { viewModel.restoreBackupFromUri(it) }
+      uri?.let { viewModel.inspectBackupFromUri(it) }
     }
   val csvLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-      uri?.let { viewModel.exportCsvToUri(it) }
+      uri?.let { viewModel.exportCsvToUri(it, pendingSelectiveFilter) }
+      pendingSelectiveFilter = null
+    }
+  val selectiveJsonLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+      val filter = pendingSelectiveFilter
+      if (uri != null && filter != null) {
+        viewModel.exportSelectiveJsonToUri(uri, filter)
+      }
+      pendingSelectiveFilter = null
     }
 
   LaunchedEffect(Unit) {
@@ -561,6 +573,63 @@ fun SettingsScreen(
         }
       }
 
+      // 8b. LIFE OS REMINDERS & PRIVACY
+      item {
+        val rem = prefs.reminderPreferences
+        val feat = prefs.featurePreferences
+        PastelCard(tintColor = accents.lavender) {
+          Text("Life OS Reminders & Features", style = MaterialTheme.typography.titleLarge)
+          Spacer(modifier = Modifier.height(6.dp))
+          SettingsSwitchRow(
+            title = "Task due reminders",
+            subtitle = "Gentle alerts for scheduled tasks",
+            checked = rem.taskRemindersEnabled,
+            onCheckedChange = { viewModel.updateReminderPreferences(rem.copy(taskRemindersEnabled = it)) },
+          )
+          SettingsSwitchRow(
+            title = "Habit reminders",
+            subtitle = "Daily gentle habit check-in nudges",
+            checked = rem.habitRemindersEnabled,
+            onCheckedChange = { viewModel.updateReminderPreferences(rem.copy(habitRemindersEnabled = it)) },
+          )
+          SettingsSwitchRow(
+            title = "Calendar event alerts",
+            subtitle = "Notify ahead of recurring & planned events",
+            checked = rem.eventRemindersEnabled,
+            onCheckedChange = { viewModel.updateReminderPreferences(rem.copy(eventRemindersEnabled = it)) },
+          )
+          SettingsSwitchRow(
+            title = "Routine reminders",
+            subtitle = "Morning & evening routine nudges",
+            checked = rem.routineRemindersEnabled,
+            onCheckedChange = { viewModel.updateReminderPreferences(rem.copy(routineRemindersEnabled = it)) },
+          )
+          SettingsSwitchRow(
+            title = "Countdown alerts",
+            subtitle = "Notify ahead of milestone countdowns",
+            checked = rem.countdownRemindersEnabled,
+            onCheckedChange = { viewModel.updateReminderPreferences(rem.copy(countdownRemindersEnabled = it)) },
+          )
+          SettingsSwitchRow(
+            title = "Mood & Energy logging",
+            subtitle = "Show mood/energy check-ins when turned on",
+            checked = feat.moodLoggingEnabled,
+            onCheckedChange = viewModel::setMoodLoggingEnabled,
+          )
+          Spacer(modifier = Modifier.height(8.dp))
+          OutlinedButton(
+            onClick = { showJournalPinDialog = true },
+            shape = RoundedCornerShape(tokens.buttonCornerRadius),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_journal_pin_button"),
+          ) {
+            Text(
+              if (feat.journalHidePinHash.isNullOrBlank()) "Set Private Journal PIN"
+              else "Update / Remove Private Journal PIN"
+            )
+          }
+        }
+      }
+
       // 9. DATA & BACKUP
       item {
         PastelCard(tintColor = accents.butter) {
@@ -580,7 +649,7 @@ fun SettingsScreen(
             ) {
               Icon(Icons.Outlined.Backup, contentDescription = null)
               Spacer(modifier = Modifier.width(8.dp))
-              Text("Export JSON Backup")
+              Text("Export Full JSON Backup (v2)")
             }
 
             OutlinedButton(
@@ -590,17 +659,30 @@ fun SettingsScreen(
             ) {
               Icon(Icons.Outlined.Restore, contentDescription = null)
               Spacer(modifier = Modifier.width(8.dp))
-              Text("Restore from JSON Backup")
+              Text("Inspect & Restore Backup (v1 / v2)")
             }
 
             OutlinedButton(
-              onClick = { csvLauncher.launch("little-days-history-${LocalDate.now()}.csv") },
+              onClick = { showSelectiveExportDialog = true },
+              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("selective_export_button"),
+              shape = RoundedCornerShape(tokens.buttonCornerRadius),
+            ) {
+              Icon(Icons.Outlined.Download, contentDescription = null)
+              Spacer(modifier = Modifier.width(8.dp))
+              Text("Selective Export (CSV / JSON)")
+            }
+
+            OutlinedButton(
+              onClick = {
+                pendingSelectiveFilter = null
+                csvLauncher.launch("little-days-history-${LocalDate.now()}.csv")
+              },
               modifier = Modifier.fillMaxWidth().height(48.dp).testTag("export_csv_button"),
               shape = RoundedCornerShape(tokens.buttonCornerRadius),
             ) {
               Icon(Icons.Outlined.Download, contentDescription = null)
               Spacer(modifier = Modifier.width(8.dp))
-              Text("Export Activity History (CSV)")
+              Text("Quick Export Activity CSV")
             }
 
             OutlinedButton(
@@ -779,6 +861,38 @@ fun SettingsScreen(
       onAddClassification = viewModel::addCustomClassification,
       onDeleteClassification = viewModel::deleteClassification,
       onDismiss = { showManageTagsDialog = false },
+    )
+  }
+
+  if (showSelectiveExportDialog) {
+    SelectiveExportDialog(
+      onDismiss = { showSelectiveExportDialog = false },
+      onExportCsv = { filter ->
+        pendingSelectiveFilter = filter
+        csvLauncher.launch("little-days-export-${LocalDate.now()}.csv")
+      },
+      onExportJson = { filter ->
+        pendingSelectiveFilter = filter
+        selectiveJsonLauncher.launch("little-days-export-${LocalDate.now()}.json")
+      },
+    )
+  }
+
+  state.pendingRestorePreview?.let { preview ->
+    RestorePreviewDialog(
+      preview = preview,
+      onDismiss = viewModel::dismissRestorePreview,
+      onRestoreReplace = { viewModel.confirmRestore(com.example.data.export.RestoreMode.FULL_REPLACE) },
+      onRestoreMerge = { viewModel.confirmRestore(com.example.data.export.RestoreMode.SAFE_MERGE) },
+    )
+  }
+
+  if (showJournalPinDialog) {
+    JournalPinSetupDialog(
+      hasExistingPin = !prefs.featurePreferences.journalHidePinHash.isNullOrBlank(),
+      onDismiss = { showJournalPinDialog = false },
+      onSavePin = viewModel::setJournalPin,
+      onClearPin = viewModel::clearJournalPin,
     )
   }
 }

@@ -1,10 +1,19 @@
 package com.example.domain.analytics
 
+import com.example.data.local.entity.BreakRecordEntity
 import com.example.data.local.entity.DailyPlanEntity
+import com.example.data.local.entity.HabitCheckInEntity
+import com.example.data.local.entity.HabitEntity
+import com.example.data.local.entity.TimelineEntryEntity
 import com.example.data.local.entity.TimerSessionEntity
+import com.example.domain.model.BreakStatus
 import com.example.domain.model.ClassificationKind
+import com.example.domain.model.HabitCheckInStatus
 import com.example.domain.model.SessionStatus
+import com.example.domain.model.TimelineSourceType
+import com.example.domain.model.TimelineStatus
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 data class CategoryBreakdownItem(
   val categoryName: String,
@@ -58,6 +67,42 @@ data class MonthlyAnalyticsSummary(
   val leisureSeconds: Long,
   val weeklyTrendPoints: List<DayBarPoint>,
   val categoryBreakdown: List<CategoryBreakdownItem>,
+)
+
+data class RangeRecordItem(
+  val id: String,
+  val title: String,
+  val categoryName: String,
+  val colorHex: String,
+  val dateEpochDay: Long,
+  val durationSeconds: Long,
+  val sourceLabel: String,
+)
+
+data class HabitRangeSummary(
+  val totalHabitsActive: Int,
+  val completedCheckIns: Int,
+  val skippedCheckIns: Int,
+)
+
+data class RangeAnalyticsSummary(
+  val startDate: LocalDate,
+  val endDate: LocalDate,
+  val totalFocusSeconds: Long,
+  val totalBreakSeconds: Long,
+  val untrackedWindowSeconds: Long,
+  val productiveSeconds: Long,
+  val leisureSeconds: Long,
+  val exerciseSeconds: Long,
+  val personalCareSeconds: Long,
+  val otherSeconds: Long,
+  val previousPeriodFocusSeconds: Long,
+  val hasSufficientPriorData: Boolean,
+  val deltaVsPreviousSeconds: Long,
+  val categoryBreakdown: List<CategoryBreakdownItem>,
+  val dailyPoints: List<DayBarPoint>,
+  val habitSummary: HabitRangeSummary,
+  val records: List<RangeRecordItem>,
 )
 
 object AnalyticsCalculator {
@@ -181,7 +226,6 @@ object AnalyticsCalculator {
     val leisure =
       monthSessions.filter { it.classificationKind == ClassificationKind.LEISURE }.sumOf { it.actualActiveSeconds }
 
-    // 4-5 weekly buckets across the month for trend visualization
     val weeklyTrend = mutableListOf<DayBarPoint>()
     var cursor = firstDay
     var weekIndex = 1
@@ -238,5 +282,195 @@ object AnalyticsCalculator {
       }
       .filter { it.totalSeconds > 0L }
       .sortedByDescending { it.totalSeconds }
+  }
+
+  /**
+   * Computes Life OS cross-module analytics without double-counting:
+   * - Includes COMPLETED TimerSessionEntity rows
+   * - Includes standalone MANUAL COMPLETED !isAllDay TimelineEntryEntity rows only (never FOCUS/TASK-linked entries)
+   * - Separates break time from focus totals
+   */
+  fun computeRangeAnalytics(
+    startDate: LocalDate,
+    endDate: LocalDate,
+    sessions: List<TimerSessionEntity>,
+    timelineEntries: List<TimelineEntryEntity>,
+    breakRecords: List<BreakRecordEntity>,
+    habits: List<HabitEntity>,
+    habitCheckIns: List<HabitCheckInEntity>,
+    includedCategories: Set<String>? = null,
+    excludedCategories: Set<String> = emptySet(),
+  ): RangeAnalyticsSummary {
+    val safeStart = minOf(startDate, endDate)
+    val safeEnd = maxOf(startDate, endDate)
+    val startEpoch = safeStart.toEpochDay()
+    val endEpoch = safeEnd.toEpochDay()
+    val spanDays = (ChronoUnit.DAYS.between(safeStart, safeEnd) + 1L).coerceAtLeast(1L)
+
+    val prevEndEpoch = startEpoch - 1L
+    val prevStartEpoch = prevEndEpoch - (spanDays - 1L)
+
+    fun categoryAllowed(cat: String): Boolean {
+      if (cat in excludedCategories) return false
+      return includedCategories == null || includedCategories.isEmpty() || cat in includedCategories
+    }
+
+    val rangeSessions =
+      sessions.filter {
+        it.status == SessionStatus.COMPLETED &&
+          it.dateEpochDay in startEpoch..endEpoch &&
+          categoryAllowed(it.categoryNameSnapshot)
+      }
+    val standaloneTimeline =
+      timelineEntries.filter {
+        it.sourceType == TimelineSourceType.MANUAL &&
+          it.status == TimelineStatus.COMPLETED &&
+          !it.isAllDay &&
+          it.dateEpochDay in startEpoch..endEpoch &&
+          categoryAllowed(it.categoryNameSnapshot)
+      }
+
+    val prevSessions =
+      sessions.filter {
+        it.status == SessionStatus.COMPLETED &&
+          it.dateEpochDay in prevStartEpoch..prevEndEpoch &&
+          categoryAllowed(it.categoryNameSnapshot)
+      }
+    val prevTimeline =
+      timelineEntries.filter {
+        it.sourceType == TimelineSourceType.MANUAL &&
+          it.status == TimelineStatus.COMPLETED &&
+          !it.isAllDay &&
+          it.dateEpochDay in prevStartEpoch..prevEndEpoch &&
+          categoryAllowed(it.categoryNameSnapshot)
+      }
+
+    data class Slice(
+      val id: String,
+      val title: String,
+      val category: String,
+      val kind: ClassificationKind,
+      val colorHex: String,
+      val epochDay: Long,
+      val seconds: Long,
+      val sourceLabel: String,
+    )
+
+    val currentSlices =
+      rangeSessions.map {
+        Slice(
+          id = "sess_${it.id}",
+          title = it.activityNameSnapshot,
+          category = it.categoryNameSnapshot,
+          kind = it.classificationKind,
+          colorHex = it.colorHex,
+          epochDay = it.dateEpochDay,
+          seconds = it.actualActiveSeconds,
+          sourceLabel = "Focus Session",
+        )
+      } +
+        standaloneTimeline.map {
+          Slice(
+            id = "tl_${it.id}",
+            title = it.title,
+            category = it.categoryNameSnapshot,
+            kind = it.classificationKind,
+            colorHex = it.colorHex,
+            epochDay = it.dateEpochDay,
+            seconds = it.durationMinutes.toLong() * 60L,
+            sourceLabel = "Timeline Block",
+          )
+        }
+
+    val prevFocusSeconds =
+      prevSessions.sumOf { it.actualActiveSeconds } +
+        prevTimeline.sumOf { it.durationMinutes.toLong() * 60L }
+
+    val focusTotal = currentSlices.sumOf { it.seconds }
+    val sessionBreaks = rangeSessions.sumOf { it.breakSecondsTotal }
+    val recordedBreaks =
+      breakRecords
+        .filter { it.dateEpochDay in startEpoch..endEpoch && it.timerSessionId == null && it.status == BreakStatus.COMPLETED }
+        .sumOf { it.actualSeconds }
+    val totalBreakSeconds = sessionBreaks + recordedBreaks
+
+    val totalWindowSeconds = spanDays * 86_400L
+    val untracked = (totalWindowSeconds - focusTotal - totalBreakSeconds).coerceAtLeast(0L)
+
+    val catSum = currentSlices.sumOf { it.seconds }.coerceAtLeast(1L)
+    val categories =
+      currentSlices
+        .groupBy { it.category }
+        .map { (name, items) ->
+          val s = items.sumOf { it.seconds }
+          CategoryBreakdownItem(
+            categoryName = name,
+            colorHex = items.firstOrNull()?.colorHex ?: "#BDA8E8",
+            totalSeconds = s,
+            percentage = s.toFloat() / catSum.toFloat(),
+          )
+        }
+        .filter { it.totalSeconds > 0L }
+        .sortedByDescending { it.totalSeconds }
+
+    val dailyPoints = mutableListOf<DayBarPoint>()
+    val step = if (spanDays > 14L) (spanDays / 7L).coerceAtLeast(2L) else 1L
+    var curDay = safeStart
+    while (!curDay.isAfter(safeEnd)) {
+      val bucketEnd = minOf(curDay.plusDays(step - 1L), safeEnd)
+      val slices = currentSlices.filter { it.epochDay in curDay.toEpochDay()..bucketEnd.toEpochDay() }
+      dailyPoints.add(
+        DayBarPoint(
+          date = curDay,
+          label = if (step == 1L) curDay.dayOfWeek.name.take(3) else "${curDay.monthValue}/${curDay.dayOfMonth}",
+          totalSeconds = slices.sumOf { it.seconds },
+          productiveSeconds = slices.filter { it.kind == ClassificationKind.PRODUCTIVE }.sumOf { it.seconds },
+          leisureSeconds = slices.filter { it.kind == ClassificationKind.LEISURE }.sumOf { it.seconds },
+          plannedSeconds = 0L,
+        )
+      )
+      curDay = bucketEnd.plusDays(1)
+    }
+
+    val rangeChecks = habitCheckIns.filter { it.dateEpochDay in startEpoch..endEpoch }
+    val habitSummary =
+      HabitRangeSummary(
+        totalHabitsActive = habits.count { !it.isArchived },
+        completedCheckIns = rangeChecks.count { it.status == HabitCheckInStatus.COMPLETED },
+        skippedCheckIns = rangeChecks.count { it.status == HabitCheckInStatus.SKIPPED },
+      )
+
+    return RangeAnalyticsSummary(
+      startDate = safeStart,
+      endDate = safeEnd,
+      totalFocusSeconds = focusTotal,
+      totalBreakSeconds = totalBreakSeconds,
+      untrackedWindowSeconds = untracked,
+      productiveSeconds = currentSlices.filter { it.kind == ClassificationKind.PRODUCTIVE }.sumOf { it.seconds },
+      leisureSeconds = currentSlices.filter { it.kind == ClassificationKind.LEISURE }.sumOf { it.seconds },
+      exerciseSeconds = currentSlices.filter { it.kind == ClassificationKind.EXERCISE }.sumOf { it.seconds },
+      personalCareSeconds = currentSlices.filter { it.kind == ClassificationKind.PERSONAL_CARE }.sumOf { it.seconds },
+      otherSeconds = currentSlices.filter { it.kind == ClassificationKind.OTHER }.sumOf { it.seconds },
+      previousPeriodFocusSeconds = prevFocusSeconds,
+      hasSufficientPriorData = prevFocusSeconds > 0L,
+      deltaVsPreviousSeconds = focusTotal - prevFocusSeconds,
+      categoryBreakdown = categories,
+      dailyPoints = dailyPoints,
+      habitSummary = habitSummary,
+      records =
+        currentSlices
+          .sortedByDescending { it.epochDay }
+          .map {
+            RangeRecordItem(
+              id = it.id,
+              title = it.title,
+              categoryName = it.category,
+              colorHex = it.colorHex,
+              dateEpochDay = it.epochDay,
+              durationSeconds = it.seconds,
+              sourceLabel = it.sourceLabel,
+            )
+          },
+    )
   }
 }

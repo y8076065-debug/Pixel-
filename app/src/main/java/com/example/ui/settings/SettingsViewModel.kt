@@ -5,11 +5,15 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.export.BackupAndExportManager
+import com.example.data.export.BackupInspectionPreview
+import com.example.data.export.ExportFilterOptions
+import com.example.data.export.RestoreMode
 import com.example.data.export.RestoreResult
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.ClassificationEntity
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.LittleDaysRepository
+import com.example.data.repository.MemoriesRepository
 import com.example.domain.model.AnimationConfig
 import com.example.domain.model.CardStyleOption
 import com.example.domain.model.ClassificationKind
@@ -23,6 +27,7 @@ import com.example.domain.model.HomeLayoutConfig
 import com.example.domain.model.HomeLayoutPreset
 import com.example.domain.model.HomeSection
 import com.example.domain.model.PastelPaletteTheme
+import com.example.domain.model.ReminderPreferences
 import com.example.domain.model.SummaryStyle
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TimerMode
@@ -42,6 +47,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,6 +59,7 @@ data class SettingsUiState(
   val classifications: List<ClassificationEntity> = emptyList(),
   val isLivePreviewMode: Boolean = false,
   val hasPendingDraft: Boolean = false,
+  val pendingRestorePreview: BackupInspectionPreview? = null,
 )
 
 sealed class SettingsEvent {
@@ -66,12 +73,15 @@ constructor(
   @ApplicationContext private val context: Context,
   private val preferencesRepository: UserPreferencesRepository,
   private val repository: LittleDaysRepository,
+  private val memoriesRepository: MemoriesRepository,
   private val backupManager: BackupAndExportManager,
   private val timerEngine: TimerEngine,
 ) : ViewModel() {
 
   private val _livePreviewMode = MutableStateFlow(false)
   val livePreviewMode: StateFlow<Boolean> = _livePreviewMode.asStateFlow()
+  private val pendingRestoreRaw = MutableStateFlow<String?>(null)
+  private val pendingRestorePreview = MutableStateFlow<BackupInspectionPreview?>(null)
 
   val uiState: StateFlow<SettingsUiState> =
     combine(
@@ -90,6 +100,9 @@ constructor(
         hasPendingDraft = draft != null,
       )
     }
+      .combine(pendingRestorePreview) { state, preview ->
+        state.copy(pendingRestorePreview = preview)
+      }
       .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -436,7 +449,7 @@ constructor(
     }
   }
 
-  fun restoreBackupFromUri(uri: Uri) {
+  fun inspectBackupFromUri(uri: Uri) {
     viewModelScope.launch {
       val contentResult =
         withContext(Dispatchers.IO) {
@@ -452,12 +465,34 @@ constructor(
           return@launch
         }
 
-      when (val res = backupManager.restoreFromJson(raw)) {
+      backupManager.inspectBackup(raw).fold(
+        onSuccess = { preview ->
+          pendingRestoreRaw.value = raw
+          pendingRestorePreview.value = preview
+        },
+        onFailure = { err ->
+          _events.emit(SettingsEvent.Message("Invalid backup: ${err.message}"))
+        },
+      )
+    }
+  }
+
+  fun dismissRestorePreview() {
+    pendingRestoreRaw.value = null
+    pendingRestorePreview.value = null
+  }
+
+  fun confirmRestore(mode: RestoreMode) {
+    val raw = pendingRestoreRaw.value ?: return
+    pendingRestoreRaw.value = null
+    pendingRestorePreview.value = null
+    viewModelScope.launch {
+      when (val res = backupManager.restoreFromJsonWithMode(raw, mode, context)) {
         is RestoreResult.Success -> {
           timerEngine.recoverActiveSession()
           _events.emit(
             SettingsEvent.Message(
-              "Restored ${res.tasksCount} tasks, ${res.sessionsCount} sessions, and ${res.journalsCount} journal entries"
+              "Restored ${res.tasksCount} tasks, ${res.sessionsCount} sessions & ${res.journalsCount} journals (safety snapshot saved)"
             )
           )
         }
@@ -468,23 +503,88 @@ constructor(
     }
   }
 
-  fun exportCsvToUri(uri: Uri) {
+  fun restoreBackupFromUri(uri: Uri) = inspectBackupFromUri(uri)
+
+  fun exportCsvToUri(uri: Uri, filter: ExportFilterOptions? = null) {
     viewModelScope.launch {
       val result =
         withContext(Dispatchers.IO) {
           runCatching {
-            val csv = backupManager.createCsvExport()
+            val csv =
+              if (filter != null) backupManager.createSelectiveCsvExport(filter)
+              else backupManager.createCsvExport()
             context.contentResolver.openOutputStream(uri)?.use { out ->
               out.write(csv.toByteArray(Charsets.UTF_8))
             } ?: error("Unable to open destination file")
           }
         }
       result.fold(
-        onSuccess = { _events.emit(SettingsEvent.Message("CSV activity history exported")) },
+        onSuccess = { _events.emit(SettingsEvent.Message("CSV export saved")) },
         onFailure = {
           _events.emit(SettingsEvent.Message("CSV export failed: ${it.message}"))
         },
       )
+    }
+  }
+
+  fun exportSelectiveJsonToUri(uri: Uri, filter: ExportFilterOptions) {
+    viewModelScope.launch {
+      val result =
+        withContext(Dispatchers.IO) {
+          runCatching {
+            val raw = backupManager.createSelectiveJsonExport(filter)
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+              out.write(raw.toByteArray(Charsets.UTF_8))
+            } ?: error("Unable to open destination file")
+          }
+        }
+      result.fold(
+        onSuccess = { _events.emit(SettingsEvent.Message("Selective JSON export saved")) },
+        onFailure = {
+          _events.emit(SettingsEvent.Message("Export failed: ${it.message}"))
+        },
+      )
+    }
+  }
+
+  fun updateReminderPreferences(updated: ReminderPreferences) {
+    viewModelScope.launch { preferencesRepository.updateReminderPreferences(updated) }
+  }
+
+  fun setMoodLoggingEnabled(enabled: Boolean) {
+    viewModelScope.launch {
+      val current = preferencesRepository.preferences.first()
+      preferencesRepository.updateFeaturePreferences(
+        current.featurePreferences.copy(moodLoggingEnabled = enabled)
+      )
+    }
+  }
+
+  fun setJournalPin(pin: String) {
+    val clean = pin.trim()
+    if (clean.length < 4) return
+    viewModelScope.launch {
+      val current = preferencesRepository.preferences.first()
+      preferencesRepository.updateFeaturePreferences(
+        current.featurePreferences.copy(
+          journalHidePinHash = memoriesRepository.hashPin(clean),
+          isPrivateJournalHidden = true,
+        )
+      )
+      _events.emit(SettingsEvent.Message("Private journal PIN updated"))
+    }
+  }
+
+  fun clearJournalPin() {
+    viewModelScope.launch {
+      val current = preferencesRepository.preferences.first()
+      preferencesRepository.updateFeaturePreferences(
+        current.featurePreferences.copy(
+          journalHidePinHash = null,
+          isPrivateJournalHidden = false,
+        )
+      )
+      _events.emit(SettingsEvent.Message("Private journal PIN removed"))
     }
   }
 

@@ -68,8 +68,12 @@ constructor(
     viewModelScope.launch { timerEngine.startBreak(minutes) }
   }
 
-  fun stopBreak() {
-    viewModelScope.launch { timerEngine.stopBreak() }
+  fun extendBreak(minutes: Int) {
+    viewModelScope.launch { timerEngine.extendBreak(minutes) }
+  }
+
+  fun stopBreak(skipped: Boolean = false) {
+    viewModelScope.launch { timerEngine.stopBreak(skipped = skipped) }
   }
 
   fun updateNotes(notes: String) {

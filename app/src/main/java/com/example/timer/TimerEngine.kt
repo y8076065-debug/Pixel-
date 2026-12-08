@@ -6,11 +6,15 @@ import androidx.core.content.ContextCompat
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import com.example.data.local.BreakRecordDao
 import com.example.data.local.DailyPlanDao
 import com.example.data.local.TimerSessionDao
+import com.example.data.local.entity.BreakRecordEntity
 import com.example.data.local.entity.DailyPlanEntity
 import com.example.data.local.entity.TimerSessionEntity
 import com.example.data.preferences.UserPreferencesRepository
+import com.example.domain.model.BreakKind
+import com.example.domain.model.BreakStatus
 import com.example.domain.model.ClassificationKind
 import com.example.domain.model.SessionStatus
 import com.example.domain.model.TimerMode
@@ -37,6 +41,8 @@ data class ActiveTimerUiState(
   val sessionId: Long = 0L,
   val taskId: Long? = null,
   val dailyPlanId: Long? = null,
+  val linkedGoalId: Long? = null,
+  val linkedRoutineSessionId: Long? = null,
   val activityName: String = "",
   val categoryName: String = "",
   val classificationName: String = "",
@@ -64,6 +70,15 @@ data class ActiveTimerUiState(
       }
 }
 
+data class StandaloneBreakUiState(
+  val kind: BreakKind = BreakKind.SHORT_BREAK,
+  val plannedMinutes: Int = 5,
+  val remainingSeconds: Long = 300L,
+  val totalPlannedSeconds: Long = 300L,
+  val startedAtMillis: Long = 0L,
+  val note: String = "",
+)
+
 sealed class StartSessionResult {
   data class Started(val sessionId: Long) : StartSessionResult()
   data class AlreadyActive(val activeName: String) : StartSessionResult()
@@ -79,6 +94,7 @@ constructor(
   private val preferencesRepository: UserPreferencesRepository,
   private val notificationHelper: TimerNotificationHelper,
   private val timeProvider: TimeProvider,
+  private val breakRecordDao: BreakRecordDao? = null,
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private val mutex = Mutex()
@@ -86,10 +102,21 @@ constructor(
   private val _activeTimer = MutableStateFlow<ActiveTimerUiState?>(null)
   val activeTimer: StateFlow<ActiveTimerUiState?> = _activeTimer.asStateFlow()
 
+  private val _standaloneBreak = MutableStateFlow<StandaloneBreakUiState?>(null)
+  val standaloneBreak: StateFlow<StandaloneBreakUiState?> = _standaloneBreak.asStateFlow()
+
   private var tickJob: Job? = null
+  private var standaloneBreakJob: Job? = null
+
   private var breakEndElapsedMillis: Long? = null
   private var breakAccumulatedSeconds: Long = 0L
   private var breakLastTickElapsedMillis: Long? = null
+  private var activeBreakStartWallMillis: Long? = null
+  private var activeBreakPlannedMinutes: Int = 0
+  private var activeBreakKind: BreakKind = BreakKind.SHORT_BREAK
+  private var activeBreakSegmentSeconds: Long = 0L
+
+  private var standaloneBreakEndElapsedMillis: Long? = null
 
   companion object {
     private const val RECOVERY_WORK_NAME = "little_days_timer_recovery"
@@ -118,7 +145,6 @@ constructor(
     if (session.status != SessionStatus.RUNNING) return session
     val nowElapsed = timeProvider.elapsedRealtimeMillis()
     val lastElapsed = session.lastResumedElapsedRealtimeMillis ?: nowElapsed
-    // Handle device reboot where elapsedRealtime reset below lastResumedElapsedRealtimeMillis
     if (nowElapsed < lastElapsed) {
       val nowWall = timeProvider.wallTimeMillis()
       val lastWall = session.lastResumedWallMillis ?: nowWall
@@ -136,10 +162,13 @@ constructor(
   suspend fun startFromDailyPlan(
     plan: DailyPlanEntity,
     mode: TimerMode = plan.defaultTimerMode,
+    linkedGoalId: Long? = null,
   ): StartSessionResult {
     return startSessionInternal(
       taskId = plan.taskId,
       dailyPlanId = plan.id,
+      linkedGoalId = linkedGoalId,
+      linkedRoutineSessionId = null,
       dateEpochDay = plan.dateEpochDay,
       activityName = plan.title,
       categoryName = plan.categoryName,
@@ -165,10 +194,13 @@ constructor(
     targetMinutes: Int,
     notes: String = "",
     date: LocalDate = LocalDate.now(),
+    linkedGoalId: Long? = null,
   ): StartSessionResult {
     return startSessionInternal(
       taskId = null,
       dailyPlanId = null,
+      linkedGoalId = linkedGoalId,
+      linkedRoutineSessionId = null,
       dateEpochDay = date.toEpochDay(),
       activityName = name.trim(),
       categoryName = categoryName,
@@ -183,9 +215,45 @@ constructor(
     )
   }
 
+  suspend fun startFocusSession(
+    taskId: Long? = null,
+    dailyPlanId: Long? = null,
+    linkedGoalId: Long? = null,
+    title: String,
+    categoryName: String,
+    classificationName: String,
+    classificationKind: ClassificationKind,
+    colorHex: String,
+    iconKey: String,
+    timerMode: TimerMode,
+    targetMinutes: Int,
+    notes: String = "",
+    date: LocalDate = LocalDate.now(),
+  ): StartSessionResult {
+    return startSessionInternal(
+      taskId = taskId,
+      dailyPlanId = dailyPlanId,
+      linkedGoalId = linkedGoalId,
+      linkedRoutineSessionId = null,
+      dateEpochDay = date.toEpochDay(),
+      activityName = title.trim(),
+      categoryName = categoryName,
+      classificationName = classificationName,
+      classificationKind = classificationKind,
+      colorHex = colorHex,
+      iconKey = iconKey,
+      timerMode = timerMode,
+      targetDurationSeconds = if (timerMode == TimerMode.COUNTDOWN) targetMinutes.coerceAtLeast(1).toLong() * 60L else 0L,
+      isQuickActivity = taskId == null && dailyPlanId == null,
+      notes = notes,
+    )
+  }
+
   private suspend fun startSessionInternal(
     taskId: Long?,
     dailyPlanId: Long?,
+    linkedGoalId: Long?,
+    linkedRoutineSessionId: Long?,
     dateEpochDay: Long,
     activityName: String,
     categoryName: String,
@@ -204,12 +272,20 @@ constructor(
         return@withLock StartSessionResult.AlreadyActive(currentActive.activityNameSnapshot)
       }
 
+      // Stop any standalone break cleanly before starting focus
+      standaloneBreakJob?.cancel()
+      standaloneBreakJob = null
+      standaloneBreakEndElapsedMillis = null
+      _standaloneBreak.value = null
+
       val nowWall = timeProvider.wallTimeMillis()
       val nowElapsed = timeProvider.elapsedRealtimeMillis()
       val newSession =
         TimerSessionEntity(
           taskId = taskId,
           dailyPlanId = dailyPlanId,
+          linkedGoalId = linkedGoalId,
+          linkedRoutineSessionId = linkedRoutineSessionId,
           dateEpochDay = dateEpochDay,
           activityNameSnapshot = activityName,
           categoryNameSnapshot = categoryName,
@@ -238,6 +314,8 @@ constructor(
       breakEndElapsedMillis = null
       breakAccumulatedSeconds = 0L
       breakLastTickElapsedMillis = null
+      activeBreakStartWallMillis = null
+      activeBreakSegmentSeconds = 0L
       emitFromEntity(persisted)
       startTickLoopLocked()
       startForegroundServiceSafe()
@@ -272,8 +350,7 @@ constructor(
       val current = timerSessionDao.getActiveSession() ?: return
       if (current.status != SessionStatus.PAUSED) return
 
-      // Stop break timer if running
-      stopBreakLocked()
+      stopBreakLocked(timerSessionId = current.id, dateEpochDay = current.dateEpochDay, status = BreakStatus.COMPLETED)
 
       val nowWall = timeProvider.wallTimeMillis()
       val nowElapsed = timeProvider.elapsedRealtimeMillis()
@@ -307,6 +384,19 @@ constructor(
     }
   }
 
+  suspend fun extendBreak(extraMinutes: Int) {
+    mutex.withLock {
+      val bEnd = breakEndElapsedMillis
+      if (bEnd != null) {
+        val extraMillis = extraMinutes.coerceAtLeast(1).toLong() * 60_000L
+        breakEndElapsedMillis = bEnd + extraMillis
+        activeBreakPlannedMinutes += extraMinutes.coerceAtLeast(1)
+        val current = timerSessionDao.getActiveSession() ?: return
+        emitFromEntity(current)
+      }
+    }
+  }
+
   suspend fun updateSessionNotes(notes: String) {
     mutex.withLock {
       val current = timerSessionDao.getActiveSession() ?: return
@@ -316,7 +406,7 @@ constructor(
     }
   }
 
-  suspend fun startBreak(minutes: Int) {
+  suspend fun startBreak(minutes: Int, kind: BreakKind = if (minutes >= 15) BreakKind.LONG_BREAK else BreakKind.SHORT_BREAK) {
     mutex.withLock {
       val current = timerSessionDao.getActiveSession() ?: return
       if (current.status == SessionStatus.RUNNING) {
@@ -335,36 +425,164 @@ constructor(
       val nowElapsed = timeProvider.elapsedRealtimeMillis()
       breakEndElapsedMillis = nowElapsed + minutes.toLong() * 60_000L
       breakLastTickElapsedMillis = nowElapsed
+      activeBreakStartWallMillis = timeProvider.wallTimeMillis()
+      activeBreakPlannedMinutes = minutes
+      activeBreakKind = kind
+      activeBreakSegmentSeconds = 0L
       val refreshed = timerSessionDao.getActiveSession() ?: return
       emitFromEntity(refreshed)
       startTickLoopLocked()
     }
   }
 
-  suspend fun stopBreak() {
+  suspend fun stopBreak(skipped: Boolean = false) {
     mutex.withLock {
-      stopBreakLocked()
       val current = timerSessionDao.getActiveSession() ?: return
+      stopBreakLocked(
+        timerSessionId = current.id,
+        dateEpochDay = current.dateEpochDay,
+        status = if (skipped) BreakStatus.SKIPPED else BreakStatus.COMPLETED,
+      )
       val updated = current.copy(breakSecondsTotal = breakAccumulatedSeconds)
       timerSessionDao.update(updated)
       emitFromEntity(updated)
     }
   }
 
-  private fun stopBreakLocked() {
+  private suspend fun stopBreakLocked(
+    timerSessionId: Long?,
+    dateEpochDay: Long,
+    status: BreakStatus,
+  ) {
     val last = breakLastTickElapsedMillis
     if (last != null) {
       val now = timeProvider.elapsedRealtimeMillis()
-      breakAccumulatedSeconds += ((now - last).coerceAtLeast(0L) / 1000L)
+      val segDelta = ((now - last).coerceAtLeast(0L) / 1000L)
+      breakAccumulatedSeconds += segDelta
+      activeBreakSegmentSeconds += segDelta
+    }
+    val startedAt = activeBreakStartWallMillis
+    if (startedAt != null && breakRecordDao != null && (activeBreakSegmentSeconds > 0L || status == BreakStatus.SKIPPED)) {
+      val nowWall = timeProvider.wallTimeMillis()
+      breakRecordDao.insert(
+        BreakRecordEntity(
+          dateEpochDay = dateEpochDay,
+          timerSessionId = timerSessionId,
+          breakKind = activeBreakKind,
+          plannedMinutes = activeBreakPlannedMinutes,
+          actualSeconds = activeBreakSegmentSeconds,
+          status = status,
+          startedAtMillis = startedAt,
+          endedAtMillis = nowWall,
+        )
+      )
     }
     breakEndElapsedMillis = null
     breakLastTickElapsedMillis = null
+    activeBreakStartWallMillis = null
+    activeBreakSegmentSeconds = 0L
+  }
+
+  // -------- Standalone Break Manager --------
+
+  suspend fun startStandaloneBreak(
+    kind: BreakKind,
+    minutes: Int,
+    note: String = "",
+  ) {
+    mutex.withLock {
+      val safeMins = minutes.coerceIn(1, 60)
+      val totalSec = safeMins.toLong() * 60L
+      val nowElapsed = timeProvider.elapsedRealtimeMillis()
+      val nowWall = timeProvider.wallTimeMillis()
+      standaloneBreakEndElapsedMillis = nowElapsed + totalSec * 1000L
+      _standaloneBreak.value =
+        StandaloneBreakUiState(
+          kind = kind,
+          plannedMinutes = safeMins,
+          remainingSeconds = totalSec,
+          totalPlannedSeconds = totalSec,
+          startedAtMillis = nowWall,
+          note = note.trim(),
+        )
+      standaloneBreakJob?.cancel()
+      standaloneBreakJob =
+        scope.launch {
+          while (isActive) {
+            delay(1000L)
+            tickStandaloneBreak()
+            if (_standaloneBreak.value == null) break
+          }
+        }
+    }
+  }
+
+  suspend fun extendStandaloneBreak(extraMinutes: Int) {
+    mutex.withLock {
+      val cur = _standaloneBreak.value ?: return
+      val end = standaloneBreakEndElapsedMillis ?: return
+      val extraSec = extraMinutes.coerceAtLeast(1).toLong() * 60L
+      standaloneBreakEndElapsedMillis = end + extraSec * 1000L
+      val rem = ((standaloneBreakEndElapsedMillis!! - timeProvider.elapsedRealtimeMillis()) / 1000L).coerceAtLeast(0L)
+      _standaloneBreak.value =
+        cur.copy(
+          plannedMinutes = cur.plannedMinutes + extraMinutes.coerceAtLeast(1),
+          remainingSeconds = rem,
+          totalPlannedSeconds = cur.totalPlannedSeconds + extraSec,
+        )
+    }
+  }
+
+  suspend fun finishStandaloneBreak(skipped: Boolean = false) {
+    mutex.withLock {
+      val cur = _standaloneBreak.value ?: return
+      val nowWall = timeProvider.wallTimeMillis()
+      val actualSec = ((nowWall - cur.startedAtMillis).coerceAtLeast(0L) / 1000L)
+      breakRecordDao?.insert(
+        BreakRecordEntity(
+          dateEpochDay = LocalDate.now().toEpochDay(),
+          timerSessionId = null,
+          breakKind = cur.kind,
+          plannedMinutes = cur.plannedMinutes,
+          actualSeconds = actualSec,
+          status = if (skipped) BreakStatus.SKIPPED else BreakStatus.COMPLETED,
+          startedAtMillis = cur.startedAtMillis,
+          endedAtMillis = nowWall,
+          note = cur.note,
+        )
+      )
+      standaloneBreakJob?.cancel()
+      standaloneBreakJob = null
+      standaloneBreakEndElapsedMillis = null
+      _standaloneBreak.value = null
+    }
+  }
+
+  private suspend fun tickStandaloneBreak() {
+    var completed = false
+    mutex.withLock {
+      val cur = _standaloneBreak.value ?: return
+      val end = standaloneBreakEndElapsedMillis ?: return
+      val rem = ((end - timeProvider.elapsedRealtimeMillis()) / 1000L).coerceAtLeast(0L)
+      if (rem <= 0L) {
+        completed = true
+      } else {
+        _standaloneBreak.value = cur.copy(remainingSeconds = rem)
+      }
+    }
+    if (completed) {
+      val prefs = preferencesRepository.preferences.first()
+      if (prefs.notificationsEnabled) {
+        notificationHelper.showBreakCompletedNotification()
+      }
+      finishStandaloneBreak(skipped = false)
+    }
   }
 
   suspend fun finishSession(markPlanCompleted: Boolean = true): TimerSessionEntity? {
     return mutex.withLock {
       val current = timerSessionDao.getActiveSession() ?: return@withLock null
-      stopBreakLocked()
+      stopBreakLocked(timerSessionId = current.id, dateEpochDay = current.dateEpochDay, status = BreakStatus.COMPLETED)
       val finalActiveMillis = computeActiveMillis(current)
       val finalActiveSeconds = (finalActiveMillis / 1000L).coerceAtLeast(1L)
       val nowWall = timeProvider.wallTimeMillis()
@@ -413,6 +631,8 @@ constructor(
       breakEndElapsedMillis = null
       breakLastTickElapsedMillis = null
       breakAccumulatedSeconds = 0L
+      activeBreakStartWallMillis = null
+      activeBreakSegmentSeconds = 0L
       _activeTimer.value = null
       stopForegroundServiceSafe()
       cancelRecoveryCheck()
@@ -432,15 +652,15 @@ constructor(
 
       val nowElapsed = timeProvider.elapsedRealtimeMillis()
 
-      // Handle break countdown if active
       val bEnd = breakEndElapsedMillis
       if (bEnd != null) {
         val last = breakLastTickElapsedMillis ?: nowElapsed
-        breakAccumulatedSeconds += ((nowElapsed - last).coerceAtLeast(0L) / 1000L)
+        val segDelta = ((nowElapsed - last).coerceAtLeast(0L) / 1000L)
+        breakAccumulatedSeconds += segDelta
+        activeBreakSegmentSeconds += segDelta
         breakLastTickElapsedMillis = nowElapsed
         if (nowElapsed >= bEnd) {
-          breakEndElapsedMillis = null
-          breakLastTickElapsedMillis = null
+          stopBreakLocked(timerSessionId = current.id, dateEpochDay = current.dateEpochDay, status = BreakStatus.COMPLETED)
           val prefs = preferencesRepository.preferences.first()
           if (prefs.notificationsEnabled) {
             notificationHelper.showBreakCompletedNotification()
@@ -469,7 +689,6 @@ constructor(
           )
         }
       } else if (current.status == SessionStatus.RUNNING && activeSeconds % 10L == 0L) {
-        // Periodically checkpoint active seconds to Room
         updated = current.copy(actualActiveSeconds = activeSeconds)
         timerSessionDao.update(updated)
       }
@@ -526,6 +745,8 @@ constructor(
         sessionId = session.id,
         taskId = session.taskId,
         dailyPlanId = session.dailyPlanId,
+        linkedGoalId = session.linkedGoalId,
+        linkedRoutineSessionId = session.linkedRoutineSessionId,
         activityName = session.activityNameSnapshot,
         categoryName = session.categoryNameSnapshot,
         classificationName = session.classificationName,

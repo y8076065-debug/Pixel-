@@ -6,6 +6,7 @@ import com.example.domain.model.ClassificationKind
 import com.example.domain.model.MoodType
 import com.example.domain.model.RecurrenceType
 import com.example.domain.model.SessionStatus
+import com.example.domain.model.TaskPriority
 import com.example.domain.model.TimerMode
 import kotlinx.serialization.Serializable
 
@@ -55,6 +56,18 @@ data class TaskEntity(
   val isArchived: Boolean = false,
   val createdAtMillis: Long = System.currentTimeMillis(),
   val updatedAtMillis: Long = System.currentTimeMillis(),
+  // Additive v2 Smart To-Do fields
+  val priority: TaskPriority = TaskPriority.MEDIUM,
+  val dueDateEpochDay: Long? = null,
+  val startDateEpochDay: Long? = null,
+  val tagsCsv: String = "",
+  val notes: String = "",
+  val isCompleted: Boolean = false,
+  val completedAtMillis: Long? = null,
+  val linkedGoalId: Long? = null,
+  val isInboxOnly: Boolean = false,
+  val reminderMinutesFromMidnight: Int? = null,
+  val scheduledStartMinutes: Int? = null,
 )
 
 @Serializable
@@ -107,6 +120,9 @@ data class TimerSessionEntity(
   val isQuickActivity: Boolean = false,
   val notes: String = "",
   val breakSecondsTotal: Long = 0L,
+  // Additive v2 Focus/Goal/Routine link fields
+  val linkedGoalId: Long? = null,
+  val linkedRoutineSessionId: Long? = null,
 )
 
 @Serializable

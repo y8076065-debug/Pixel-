@@ -12,9 +12,13 @@ import com.example.domain.model.AnimationConfig
 import com.example.domain.model.ClockConfig
 import com.example.domain.model.ColorCustomization
 import com.example.domain.model.CustomSavedTheme
+import com.example.domain.model.DashboardWidgetConfig
+import com.example.domain.model.DefaultDashboardWidgets
 import com.example.domain.model.DesignMode
 import com.example.domain.model.HomeLayoutConfig
+import com.example.domain.model.LifeOsFeaturePreferences
 import com.example.domain.model.PastelPaletteTheme
+import com.example.domain.model.ReminderPreferences
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TimerMode
 import com.example.domain.model.TypographyConfig
@@ -63,6 +67,9 @@ constructor(@ApplicationContext private val context: Context) {
     val USE_24_HOUR = booleanPreferencesKey("use_24_hour")
     val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
     val HAS_SEEN_NOTIF_PROMPT = booleanPreferencesKey("has_seen_notif_prompt")
+    val DASHBOARD_WIDGETS_JSON = stringPreferencesKey("dashboard_widgets_json")
+    val REMINDER_PREFS_JSON = stringPreferencesKey("reminder_prefs_json")
+    val FEATURE_PREFS_JSON = stringPreferencesKey("feature_prefs_json")
   }
 
   // Live customization preview override (when non-null, UI immediately previews draft!)
@@ -118,6 +125,18 @@ constructor(@ApplicationContext private val context: Context) {
         use24HourFormat = prefs[Keys.USE_24_HOUR] ?: false,
         hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING] ?: false,
         hasSeenNotificationPrompt = prefs[Keys.HAS_SEEN_NOTIF_PROMPT] ?: false,
+        dashboardWidgets =
+          prefs[Keys.DASHBOARD_WIDGETS_JSON]?.let { raw ->
+            runCatching { json.decodeFromString<List<DashboardWidgetConfig>>(raw) }.getOrNull()
+          }?.takeIf { it.isNotEmpty() } ?: DefaultDashboardWidgets.defaults,
+        reminderPreferences =
+          prefs[Keys.REMINDER_PREFS_JSON]?.let { raw ->
+            runCatching { json.decodeFromString<ReminderPreferences>(raw) }.getOrNull()
+          } ?: ReminderPreferences(),
+        featurePreferences =
+          prefs[Keys.FEATURE_PREFS_JSON]?.let { raw ->
+            runCatching { json.decodeFromString<LifeOsFeaturePreferences>(raw) }.getOrNull()
+          } ?: LifeOsFeaturePreferences(),
       )
     }
 
@@ -235,6 +254,18 @@ constructor(@ApplicationContext private val context: Context) {
     context.dataStore.edit { it[Keys.HAS_SEEN_NOTIF_PROMPT] = seen }
   }
 
+  suspend fun updateDashboardWidgets(widgets: List<DashboardWidgetConfig>) {
+    context.dataStore.edit { it[Keys.DASHBOARD_WIDGETS_JSON] = json.encodeToString(widgets) }
+  }
+
+  suspend fun updateReminderPreferences(prefs: ReminderPreferences) {
+    context.dataStore.edit { it[Keys.REMINDER_PREFS_JSON] = json.encodeToString(prefs) }
+  }
+
+  suspend fun updateFeaturePreferences(prefs: LifeOsFeaturePreferences) {
+    context.dataStore.edit { it[Keys.FEATURE_PREFS_JSON] = json.encodeToString(prefs) }
+  }
+
   suspend fun restorePreferences(prefs: UserPreferences) {
     context.dataStore.edit {
       it[Keys.THEME_MODE] = prefs.themeMode.name
@@ -253,6 +284,9 @@ constructor(@ApplicationContext private val context: Context) {
       it[Keys.DEFAULT_BREAK_MINUTES] = prefs.defaultBreakMinutes
       it[Keys.WEEK_START_DAY] = prefs.weekStartDay.name
       it[Keys.USE_24_HOUR] = prefs.use24HourFormat
+      it[Keys.DASHBOARD_WIDGETS_JSON] = json.encodeToString(prefs.dashboardWidgets)
+      it[Keys.REMINDER_PREFS_JSON] = json.encodeToString(prefs.reminderPreferences)
+      it[Keys.FEATURE_PREFS_JSON] = json.encodeToString(prefs.featurePreferences)
     }
   }
 

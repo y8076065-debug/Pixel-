@@ -65,6 +65,12 @@ interface TaskDao {
   @Query("SELECT * FROM tasks WHERE isArchived = 0 AND isTemplate = 0 ORDER BY sortOrder ASC, id ASC")
   fun observeActiveTasks(): Flow<List<TaskEntity>>
 
+  @Query("SELECT * FROM tasks WHERE isTemplate = 0 ORDER BY sortOrder ASC, id ASC")
+  fun observeAllTasks(): Flow<List<TaskEntity>>
+
+  @Query("SELECT * FROM tasks WHERE isArchived = 1 AND isTemplate = 0 ORDER BY updatedAtMillis DESC")
+  fun observeArchivedTasks(): Flow<List<TaskEntity>>
+
   @Query("SELECT * FROM tasks WHERE isArchived = 0 AND isTemplate = 1 ORDER BY sortOrder ASC, id ASC")
   fun observeTemplates(): Flow<List<TaskEntity>>
 
@@ -76,6 +82,21 @@ interface TaskDao {
 
   @Query("SELECT * FROM tasks WHERE id = :id")
   suspend fun getById(id: Long): TaskEntity?
+
+  @Query("SELECT * FROM tasks WHERE linkedGoalId = :goalId")
+  fun observeByGoal(goalId: Long): Flow<List<TaskEntity>>
+
+  @Query("UPDATE tasks SET linkedGoalId = NULL WHERE linkedGoalId = :goalId")
+  suspend fun unlinkGoal(goalId: Long)
+
+  @Query("DELETE FROM tasks WHERE id IN (:ids)")
+  suspend fun deleteByIds(ids: List<Long>)
+
+  @Query("UPDATE tasks SET isArchived = 1, updatedAtMillis = :nowMillis WHERE id IN (:ids)")
+  suspend fun archiveByIds(ids: List<Long>, nowMillis: Long = System.currentTimeMillis())
+
+  @Query("SELECT * FROM tasks WHERE isTemplate = 0 AND (title LIKE '%' || :q || '%' OR description LIKE '%' || :q || '%' OR notes LIKE '%' || :q || '%' OR tagsCsv LIKE '%' || :q || '%') ORDER BY updatedAtMillis DESC LIMIT 50")
+  suspend fun searchTasks(q: String): List<TaskEntity>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insert(task: TaskEntity): Long
@@ -153,6 +174,15 @@ interface TimerSessionDao {
 
   @Query("SELECT * FROM timer_sessions WHERE status = 'COMPLETED' ORDER BY startTimestampMillis DESC")
   fun observeAllCompleted(): Flow<List<TimerSessionEntity>>
+
+  @Query("SELECT * FROM timer_sessions WHERE status IN ('COMPLETED', 'CANCELLED') ORDER BY startTimestampMillis DESC LIMIT :limit")
+  fun observeRecentFinished(limit: Int = 50): Flow<List<TimerSessionEntity>>
+
+  @Query("SELECT * FROM timer_sessions WHERE status = 'COMPLETED' AND (activityNameSnapshot LIKE '%' || :q || '%' OR notes LIKE '%' || :q || '%' OR categoryNameSnapshot LIKE '%' || :q || '%') ORDER BY startTimestampMillis DESC LIMIT 50")
+  suspend fun searchCompletedSessions(q: String): List<TimerSessionEntity>
+
+  @Query("UPDATE timer_sessions SET linkedGoalId = NULL WHERE linkedGoalId = :goalId")
+  suspend fun unlinkGoal(goalId: Long)
 
   @Query("SELECT * FROM timer_sessions ORDER BY startTimestampMillis DESC")
   suspend fun getAllSessions(): List<TimerSessionEntity>

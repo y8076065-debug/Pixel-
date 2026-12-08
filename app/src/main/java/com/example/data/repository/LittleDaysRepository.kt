@@ -19,7 +19,9 @@ import com.example.domain.model.RecurrenceType
 import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -311,7 +313,7 @@ constructor(
   }
 
   suspend fun clearAllUserData() {
-    database.withTransaction {
+    withContext(Dispatchers.IO) {
       database.clearAllTables()
     }
     ensureSeeded()

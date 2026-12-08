@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -38,6 +38,8 @@ import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
@@ -49,13 +51,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,16 +76,21 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.entity.CalendarEventEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.DailyJournalEntity
 import com.example.data.local.entity.TimerSessionEntity
+import com.example.domain.model.CalendarViewMode
+import com.example.domain.model.EventRecurrenceType
 import com.example.domain.model.MoodType
 import com.example.domain.model.PastelSwatches
 import com.example.domain.model.WeekStartDay
+import com.example.domain.planner.ExpandedEventOccurrence
 import com.example.timer.formatDuration
 import com.example.ui.components.Formatters
 import com.example.ui.components.PastelCard
 import com.example.ui.components.PastelPillBadge
+import com.example.ui.planner.formatMinutesClock
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalLittleDaysAccents
 import java.time.DayOfWeek
@@ -94,12 +105,16 @@ import java.time.format.DateTimeFormatter
 fun CalendarScreen(
   onAddTaskForDate: (epochDay: Long) -> Unit,
   onShowSnackbar: (String) -> Unit,
+  embeddedInPlanner: Boolean = false,
   viewModel: CalendarViewModel = hiltViewModel(),
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   var showCopyDatePicker by remember { mutableStateOf(false) }
   var editingSession by remember { mutableStateOf<TimerSessionEntity?>(null) }
   var showJournalDialog by remember { mutableStateOf(false) }
+  var showEventEditor by remember { mutableStateOf(false) }
+  var editingEventOcc by remember { mutableStateOf<ExpandedEventOccurrence?>(null) }
+  var deletingEvent by remember { mutableStateOf<CalendarEventEntity?>(null) }
 
   LaunchedEffect(Unit) {
     viewModel.events.collect { event ->
@@ -116,97 +131,168 @@ fun CalendarScreen(
   Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
       modifier = Modifier.fillMaxSize().widthIn(max = 720.dp),
-      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 124.dp),
+      contentPadding = PaddingValues(
+        start = 16.dp,
+        end = 16.dp,
+        top = if (embeddedInPlanner) 8.dp else 12.dp,
+        bottom = 124.dp,
+      ),
       verticalArrangement = Arrangement.spacedBy(tokens.sectionSpacing),
     ) {
-      item {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-            text = "Calendar & History",
-            style = MaterialTheme.typography.displayMedium,
-          )
-          TextButton(onClick = { viewModel.jumpToToday() }) {
-            Text("Today")
-          }
-        }
-      }
-
-      // Monthly Calendar Card
-      item {
-        PastelCard(tintColor = accents.warmCream) {
+      if (!embeddedInPlanner) {
+        item {
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            IconButton(
-              onClick = { viewModel.previousMonth() },
-              modifier = Modifier.size(48.dp).testTag("calendar_prev_month"),
-            ) {
-              Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous month")
-            }
             Text(
-              text = state.currentMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy")),
-              style = MaterialTheme.typography.headlineSmall,
+              text = "Calendar & History",
+              style = MaterialTheme.typography.displayMedium,
             )
-            IconButton(
-              onClick = { viewModel.nextMonth() },
-              modifier = Modifier.size(48.dp).testTag("calendar_next_month"),
+            TextButton(onClick = { viewModel.jumpToToday() }) {
+              Text("Today")
+            }
+          }
+        }
+      }
+
+      // View mode switcher: Month / Week / Day / Agenda
+      item {
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+          CalendarViewMode.entries.forEachIndexed { idx, mode ->
+            SegmentedButton(
+              selected = state.viewMode == mode,
+              onClick = { viewModel.selectViewMode(mode) },
+              shape = SegmentedButtonDefaults.itemShape(idx, CalendarViewMode.entries.size),
+              modifier = Modifier.testTag("calendar_mode_${mode.name}"),
             ) {
-              Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next month")
+              Text(mode.label)
             }
           }
+        }
+      }
 
-          Spacer(modifier = Modifier.height(8.dp))
+      when (state.viewMode) {
+        CalendarViewMode.MONTH -> {
+          item {
+            PastelCard(tintColor = accents.warmCream) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                IconButton(
+                  onClick = { viewModel.previousMonth() },
+                  modifier = Modifier.size(48.dp).testTag("calendar_prev_month"),
+                ) {
+                  Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous month")
+                }
+                Text(
+                  text = state.currentMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy")),
+                  style = MaterialTheme.typography.headlineSmall,
+                )
+                IconButton(
+                  onClick = { viewModel.nextMonth() },
+                  modifier = Modifier.size(48.dp).testTag("calendar_next_month"),
+                ) {
+                  Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next month")
+                }
+              }
 
-          val weekDays =
-            if (state.preferences.weekStartDay == WeekStartDay.SUNDAY) {
-              listOf(
-                DayOfWeek.SUNDAY,
-                DayOfWeek.MONDAY,
-                DayOfWeek.TUESDAY,
-                DayOfWeek.WEDNESDAY,
-                DayOfWeek.THURSDAY,
-                DayOfWeek.FRIDAY,
-                DayOfWeek.SATURDAY,
-              )
-            } else {
-              listOf(
-                DayOfWeek.MONDAY,
-                DayOfWeek.TUESDAY,
-                DayOfWeek.WEDNESDAY,
-                DayOfWeek.THURSDAY,
-                DayOfWeek.FRIDAY,
-                DayOfWeek.SATURDAY,
-                DayOfWeek.SUNDAY,
-              )
-            }
+              Spacer(modifier = Modifier.height(8.dp))
 
-          Row(modifier = Modifier.fillMaxWidth()) {
-            weekDays.forEach { d ->
-              Text(
-                text = d.name.take(2),
-                modifier = Modifier.weight(1f),
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              val weekDays =
+                if (state.preferences.weekStartDay == WeekStartDay.SUNDAY) {
+                  listOf(
+                    DayOfWeek.SUNDAY, DayOfWeek.MONDAY, DayOfWeek.TUESDAY,
+                    DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY, DayOfWeek.SATURDAY,
+                  )
+                } else {
+                  listOf(
+                    DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY,
+                    DayOfWeek.THURSDAY, DayOfWeek.FRIDAY, DayOfWeek.SATURDAY, DayOfWeek.SUNDAY,
+                  )
+                }
+
+              Row(modifier = Modifier.fillMaxWidth()) {
+                weekDays.forEach { d ->
+                  Text(
+                    text = d.name.take(2),
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+
+              Spacer(modifier = Modifier.height(6.dp))
+              MonthGrid(
+                month = state.currentMonth,
+                firstDayOfWeek = weekDays.first(),
+                selectedDate = state.selectedDate,
+                today = today,
+                markers = state.dayMarkers,
+                onSelectDate = viewModel::selectDate,
               )
             }
           }
+        }
 
-          Spacer(modifier = Modifier.height(6.dp))
-          MonthGrid(
-            month = state.currentMonth,
-            firstDayOfWeek = weekDays.first(),
-            selectedDate = state.selectedDate,
-            today = today,
-            markers = state.dayMarkers,
-            onSelectDate = viewModel::selectDate,
-          )
+        CalendarViewMode.WEEK -> {
+          items(state.weekEventsByDate, key = { "wk_${it.first.toEpochDay()}" }) { (day, events) ->
+            val selected = day == state.selectedDate
+            PastelCard(
+              tintColor = if (selected) accents.lavender else null,
+              onClick = { viewModel.selectDate(day) },
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Text(Formatters.formatFullDate(day), style = MaterialTheme.typography.titleSmall)
+                Text("${events.size} event(s)", style = MaterialTheme.typography.labelMedium)
+              }
+              events.forEach { occ ->
+                Spacer(modifier = Modifier.height(4.dp))
+                CalendarEventMiniRow(
+                  occ = occ,
+                  onEdit = {
+                    editingEventOcc = occ
+                    showEventEditor = true
+                  },
+                )
+              }
+            }
+          }
+        }
+
+        CalendarViewMode.DAY -> {
+          // Day view header falls through directly into Selected Day Overview & Events below
+        }
+
+        CalendarViewMode.AGENDA -> {
+          item { Text("Upcoming 30-Day Agenda", style = MaterialTheme.typography.titleLarge) }
+          if (state.agendaEvents.isEmpty()) {
+            item {
+              PastelCard {
+                Text("No upcoming events in the next 30 days.", style = MaterialTheme.typography.bodyMedium)
+              }
+            }
+          } else {
+            items(state.agendaEvents, key = { "ag_${it.event.id}_${it.occurrenceDate.toEpochDay()}" }) { occ ->
+              CalendarEventCard(
+                occ = occ,
+                showDate = true,
+                onEdit = {
+                  editingEventOcc = occ
+                  showEventEditor = true
+                },
+                onDelete = { deletingEvent = occ.event },
+              )
+            }
+          }
         }
       }
 
@@ -269,6 +355,20 @@ fun CalendarScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             OutlinedButton(
+              onClick = {
+                editingEventOcc = null
+                showEventEditor = true
+              },
+              shape = RoundedCornerShape(tokens.buttonCornerRadius),
+              border = BorderStroke(1.dp, tokens.cardBorder),
+              modifier = Modifier.height(48.dp).testTag("add_event_button"),
+            ) {
+              Icon(Icons.Outlined.Event, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Add Event")
+            }
+
+            OutlinedButton(
               onClick = { onAddTaskForDate(state.selectedDate.toEpochDay()) },
               shape = RoundedCornerShape(tokens.buttonCornerRadius),
               border = BorderStroke(1.dp, tokens.cardBorder),
@@ -303,6 +403,24 @@ fun CalendarScreen(
               Text(if (state.selectedDateJournal != null) "Edit Journal" else "Daily Journal")
             }
           }
+        }
+      }
+
+      // Events on Selected Date
+      if (state.selectedDateEvents.isNotEmpty()) {
+        item {
+          Text("Events (${state.selectedDateEvents.size})", style = MaterialTheme.typography.titleLarge)
+        }
+        items(state.selectedDateEvents, key = { "ev_${it.event.id}_${it.occurrenceDate.toEpochDay()}" }) { occ ->
+          CalendarEventCard(
+            occ = occ,
+            showDate = false,
+            onEdit = {
+              editingEventOcc = occ
+              showEventEditor = true
+            },
+            onDelete = { deletingEvent = occ.event },
+          )
         }
       }
 
@@ -446,6 +564,54 @@ fun CalendarScreen(
     }
   }
 
+  if (showEventEditor) {
+    CalendarEventEditorDialog(
+      existingOcc = editingEventOcc,
+      defaultDate = state.selectedDate,
+      onDismiss = { showEventEditor = false },
+      onSave = { editSingleOnly, title, desc, loc, allDay, startMins, durMins, hex, rec, rem ->
+        viewModel.saveCalendarEvent(
+          existing = editingEventOcc?.event,
+          occurrenceDate = editingEventOcc?.occurrenceDate ?: state.selectedDate,
+          editSingleOccurrenceOnly = editSingleOnly,
+          title = title,
+          description = desc,
+          location = loc,
+          isAllDay = allDay,
+          startMinutes = startMins,
+          durationMinutes = durMins,
+          colorHex = hex,
+          recurrenceType = rec,
+          reminderMinutesBefore = rem,
+        )
+        showEventEditor = false
+      },
+    )
+  }
+
+  deletingEvent?.let { ev ->
+    val isRecurring = ev.recurrenceType != EventRecurrenceType.NONE
+    AlertDialog(
+      onDismissRequest = { deletingEvent = null },
+      title = { Text("Delete \"${ev.title}\"?") },
+      text = {
+        Text(
+          if (isRecurring) "Delete just this event rule or the whole recurring series?"
+          else "This will permanently remove this calendar event."
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            viewModel.deleteCalendarEvent(ev, wholeSeries = isRecurring)
+            deletingEvent = null
+          }
+        ) { Text(if (isRecurring) "Delete Series" else "Delete") }
+      },
+      dismissButton = { TextButton(onClick = { deletingEvent = null }) { Text("Cancel") } },
+    )
+  }
+
   if (showCopyDatePicker) {
     val pickerState = rememberDatePickerState()
     DatePickerDialog(
@@ -498,6 +664,184 @@ fun CalendarScreen(
       },
     )
   }
+}
+
+@Composable
+private fun CalendarEventMiniRow(
+  occ: ExpandedEventOccurrence,
+  onEdit: () -> Unit,
+) {
+  val ev = occ.event
+  val timeStr =
+    if (ev.isAllDay || ev.startMinutesFromMidnight == null) "All day"
+    else formatMinutesClock(ev.startMinutesFromMidnight)
+  Row(
+    modifier = Modifier.fillMaxWidth().clickable(onClick = onEdit),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Box(
+      modifier = Modifier.size(8.dp).clip(CircleShape).background(PastelSwatches.parseColor(ev.colorHex))
+    )
+    Text(text = "$timeStr • ${ev.title}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+    if (occ.hasConflict) {
+      Icon(Icons.Outlined.WarningAmber, contentDescription = "Overlap", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.error)
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CalendarEventCard(
+  occ: ExpandedEventOccurrence,
+  showDate: Boolean,
+  onEdit: () -> Unit,
+  onDelete: () -> Unit,
+) {
+  val ev = occ.event
+  val tint = PastelSwatches.parseColor(ev.colorHex)
+  val timeStr =
+    if (ev.isAllDay || ev.startMinutesFromMidnight == null) "All day"
+    else "${formatMinutesClock(ev.startMinutesFromMidnight)} (${ev.durationMinutes}m)"
+
+  PastelCard(tintColor = tint) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+      Column(modifier = Modifier.weight(1f)) {
+        if (showDate) {
+          Text(Formatters.formatShortDate(occ.occurrenceDate), style = MaterialTheme.typography.labelSmall)
+        }
+        Text(ev.title, style = MaterialTheme.typography.titleMedium)
+        Text(
+          text = if (ev.location.isNotBlank()) "$timeStr • ${ev.location}" else timeStr,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          if (ev.recurrenceType != EventRecurrenceType.NONE) {
+            PastelPillBadge(text = ev.recurrenceType.label, color = tint)
+          }
+          if (occ.hasConflict) {
+            PastelPillBadge(text = "Time overlap", color = MaterialTheme.colorScheme.errorContainer)
+          }
+        }
+      }
+      IconButton(onClick = onEdit) { Icon(Icons.Outlined.Edit, contentDescription = "Edit event", modifier = Modifier.size(18.dp)) }
+      IconButton(onClick = onDelete) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete event", modifier = Modifier.size(18.dp)) }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CalendarEventEditorDialog(
+  existingOcc: ExpandedEventOccurrence?,
+  defaultDate: LocalDate,
+  onDismiss: () -> Unit,
+  onSave: (Boolean, String, String, String, Boolean, Int?, Int, String, EventRecurrenceType, Int?) -> Unit,
+) {
+  val existing = existingOcc?.event
+  var title by remember { mutableStateOf(existing?.title ?: "") }
+  var description by remember { mutableStateOf(existing?.description ?: "") }
+  var location by remember { mutableStateOf(existing?.location ?: "") }
+  var isAllDay by remember { mutableStateOf(existing?.isAllDay ?: false) }
+  var startMinutes by remember { mutableIntStateOf(existing?.startMinutesFromMidnight ?: 10 * 60) }
+  var durationMinutes by remember { mutableIntStateOf(existing?.durationMinutes ?: 60) }
+  var colorHex by remember { mutableStateOf(existing?.colorHex ?: "#B6D2EF") }
+  var recurrence by remember { mutableStateOf(existing?.recurrenceType ?: EventRecurrenceType.NONE) }
+  var reminderBefore by remember { mutableStateOf(existing?.reminderMinutesBefore) }
+  var editSingleOnly by remember { mutableStateOf(false) }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(if (existing == null) "New Calendar Event" else "Edit Event") },
+    text = {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Text(Formatters.formatShortDate(existingOcc?.occurrenceDate ?: defaultDate), style = MaterialTheme.typography.labelMedium)
+        if (existing != null && existing.recurrenceType != EventRecurrenceType.NONE) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text("Edit only this occurrence", style = MaterialTheme.typography.bodySmall)
+            Switch(checked = editSingleOnly, onCheckedChange = { editSingleOnly = it })
+          }
+        }
+        OutlinedTextField(
+          value = title,
+          onValueChange = { title = it },
+          label = { Text("Event title") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("event_title_input"),
+        )
+        OutlinedTextField(
+          value = location,
+          onValueChange = { location = it },
+          label = { Text("Location (optional)") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+          value = description,
+          onValueChange = { description = it },
+          label = { Text("Notes (optional)") },
+          minLines = 2,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text("All day event", style = MaterialTheme.typography.bodyMedium)
+          Switch(checked = isAllDay, onCheckedChange = { isAllDay = it })
+        }
+        if (!isAllDay) {
+          Text("Start: ${formatMinutesClock(startMinutes)}", style = MaterialTheme.typography.labelLarge)
+          Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(8, 9, 10, 11, 13, 15, 17, 19).forEach { hr ->
+              val m = hr * 60
+              FilterChip(selected = startMinutes == m, onClick = { startMinutes = m }, label = { Text(formatMinutesClock(m)) })
+            }
+          }
+          Text("Duration: ${durationMinutes}m", style = MaterialTheme.typography.labelLarge)
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(30, 60, 90, 120).forEach { d ->
+              FilterChip(selected = durationMinutes == d, onClick = { durationMinutes = d }, label = { Text("${d}m") })
+            }
+          }
+        }
+        Text("Repeats", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          EventRecurrenceType.entries.forEach { r ->
+            FilterChip(selected = recurrence == r, onClick = { recurrence = r }, label = { Text(r.label) })
+          }
+        }
+        if (!isAllDay) {
+          Text("Reminder", style = MaterialTheme.typography.labelLarge)
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected = reminderBefore == null, onClick = { reminderBefore = null }, label = { Text("Off") })
+            listOf(10, 30, 60).forEach { m ->
+              FilterChip(selected = reminderBefore == m, onClick = { reminderBefore = m }, label = { Text("${m}m before") })
+            }
+          }
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = {
+          onSave(editSingleOnly, title, description, location, isAllDay, if (isAllDay) null else startMinutes, durationMinutes, colorHex, recurrence, reminderBefore)
+        },
+        enabled = title.isNotBlank(),
+        modifier = Modifier.testTag("save_event_button"),
+      ) { Text("Save") }
+    },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+  )
 }
 
 @Composable

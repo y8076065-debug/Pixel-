@@ -473,4 +473,7 @@ data class UserPreferences(
   val use24HourFormat: Boolean = false,
   val hasCompletedOnboarding: Boolean = false,
   val hasSeenNotificationPrompt: Boolean = false,
+  val dashboardWidgets: List<DashboardWidgetConfig> = DefaultDashboardWidgets.defaults,
+  val reminderPreferences: ReminderPreferences = ReminderPreferences(),
+  val featurePreferences: LifeOsFeaturePreferences = LifeOsFeaturePreferences(),
 )

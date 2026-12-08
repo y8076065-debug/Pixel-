@@ -4,12 +4,22 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.ClassificationEntity
+import com.example.data.local.entity.CountdownEntity
 import com.example.data.local.entity.DailyPlanEntity
+import com.example.data.local.entity.GoalEntity
+import com.example.data.local.entity.HabitCheckInEntity
+import com.example.data.local.entity.HabitEntity
+import com.example.data.local.entity.QuoteEntity
 import com.example.data.local.entity.TaskEntity
+import com.example.data.local.entity.TimelineEntryEntity
 import com.example.data.local.entity.TimerSessionEntity
 import com.example.data.preferences.UserPreferencesRepository
+import com.example.data.repository.GrowthRepository
 import com.example.data.repository.LittleDaysRepository
+import com.example.data.repository.MemoriesRepository
+import com.example.data.repository.PlannerRepository
 import com.example.domain.model.ClassificationKind
+import com.example.domain.model.HabitCheckInStatus
 import com.example.domain.model.TimerMode
 import com.example.domain.model.UserPreferences
 import com.example.timer.ActiveTimerUiState
@@ -33,6 +43,11 @@ data class PlanWithTrackedTime(
   val isCurrentlyActive: Boolean,
 )
 
+data class HomeHabitUi(
+  val habit: HabitEntity,
+  val completedToday: Boolean,
+)
+
 data class HomeUiState(
   val isLoading: Boolean = true,
   val today: LocalDate = LocalDate.now(),
@@ -49,6 +64,11 @@ data class HomeUiState(
   val totalActivitiesCount: Int = 0,
   val preferences: UserPreferences = UserPreferences(),
   val isReorderMode: Boolean = false,
+  val habitsToday: List<HomeHabitUi> = emptyList(),
+  val timelineToday: List<TimelineEntryEntity> = emptyList(),
+  val activeGoals: List<GoalEntity> = emptyList(),
+  val countdowns: List<CountdownEntity> = emptyList(),
+  val dailyQuote: QuoteEntity? = null,
 ) {
   val completionProgress: Float
     get() =
@@ -67,6 +87,9 @@ class HomeViewModel
 @Inject
 constructor(
   private val repository: LittleDaysRepository,
+  private val plannerRepository: PlannerRepository,
+  private val growthRepository: GrowthRepository,
+  private val memoriesRepository: MemoriesRepository,
   private val timerEngine: TimerEngine,
   private val preferencesRepository: UserPreferencesRepository,
 ) : ViewModel() {
@@ -79,6 +102,7 @@ constructor(
 
   init {
     refreshToday()
+    viewModelScope.launch { memoriesRepository.ensureQuotesSeeded() }
   }
 
   fun refreshToday() {
@@ -98,20 +122,38 @@ constructor(
       Tuple5(plans, sessions, Unit, templates, activeTimer)
     }
 
-  val uiState: StateFlow<HomeUiState> =
+  private val lifeOsWidgetsFlow =
     combine(
-      coreDataFlow,
+      plannerRepository.observeActiveHabits(),
+      plannerRepository.observeAllHabitCheckIns(),
+      plannerRepository.observeTimelineInRange(LocalDate.now(), LocalDate.now()),
+      growthRepository.observeActiveGoals(),
+      growthRepository.observeActiveCountdowns(),
+    ) { habits, checkIns, timeline, goals, countdowns ->
+      Tuple5(habits, checkIns, timeline, goals, countdowns)
+    }
+
+  private val settingsAndQuotesFlow =
+    combine(
       repository.observeCategories(),
       repository.observeClassifications(),
       preferencesRepository.preferences,
       reorderModeFlow,
-    ) { core, categories, classifications, prefs, isReorder ->
+      memoriesRepository.observeQuotes(),
+    ) { cats, classes, prefs, isReorder, quotes ->
+      Tuple5(cats, classes, prefs, isReorder, quotes)
+    }
+
+  val uiState: StateFlow<HomeUiState> =
+    combine(coreDataFlow, lifeOsWidgetsFlow, settingsAndQuotesFlow) { core, lifeOs, meta ->
       val (plans, sessions, _, templates, activeTimer) = core
+      val (habits, checkIns, timeline, goals, countdowns) = lifeOs
+      val (categories, classifications, prefs, isReorder, quotes) = meta
       val today = todayFlow.value
+      val todayEpoch = today.toEpochDay()
 
       val completedSecondsTotal = sessions.sumOf { it.actualActiveSeconds }
-      val activeElapsed =
-        if (activeTimer != null) activeTimer.elapsedSeconds else 0L
+      val activeElapsed = activeTimer?.elapsedSeconds ?: 0L
 
       val productive =
         sessions
@@ -146,6 +188,16 @@ constructor(
           )
         }
 
+      val todayCheckMap =
+        checkIns.filter { it.dateEpochDay == todayEpoch }.associateBy { it.habitId }
+      val habitsToday =
+        habits.map { h ->
+          HomeHabitUi(
+            habit = h,
+            completedToday = todayCheckMap[h.id]?.status == HabitCheckInStatus.COMPLETED,
+          )
+        }
+
       HomeUiState(
         isLoading = false,
         today = today,
@@ -162,6 +214,16 @@ constructor(
         totalActivitiesCount = plans.size,
         preferences = prefs,
         isReorderMode = isReorder,
+        habitsToday = habitsToday,
+        timelineToday = timeline,
+        activeGoals = goals,
+        countdowns = countdowns,
+        dailyQuote =
+          memoriesRepository.pickDailyQuote(
+            quotes = quotes,
+            pinnedId = prefs.featurePreferences.pinnedQuoteId,
+            today = today,
+          ),
       )
     }
       .stateIn(
@@ -169,6 +231,14 @@ constructor(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = HomeUiState(isLoading = true),
       )
+
+  fun toggleHabitToday(habit: HabitEntity) {
+    viewModelScope.launch { plannerRepository.checkInHabit(habit, uiState.value.today) }
+  }
+
+  fun incrementGoalQuick(goalId: Long) {
+    viewModelScope.launch { growthRepository.updateNumericProgress(goalId, 1.0, "Home widget +1") }
+  }
 
   fun toggleReorderMode() {
     reorderModeFlow.value = !reorderModeFlow.value
@@ -267,7 +337,6 @@ constructor(
 
   fun duplicatePlanTask(plan: DailyPlanEntity) {
     viewModelScope.launch {
-      val task = plan.taskId?.let { repository.observeActiveTasks() }
       val newPlan =
         plan.copy(
           id = 0L,

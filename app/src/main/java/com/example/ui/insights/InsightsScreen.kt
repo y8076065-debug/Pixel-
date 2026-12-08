@@ -2,6 +2,7 @@ package com.example.ui.insights
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,21 +17,35 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDateRangePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,9 +67,12 @@ import com.example.ui.components.Formatters
 import com.example.ui.components.PastelCard
 import com.example.ui.components.PastelPillBadge
 import com.example.ui.theme.LocalLittleDaysAccents
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InsightsScreen(
   viewModel: InsightsViewModel = hiltViewModel(),
@@ -62,6 +80,9 @@ fun InsightsScreen(
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   val tokens = com.example.ui.theme.LocalDesignTokens.current
   val accents = LocalLittleDaysAccents.current
+
+  var showRangePicker by remember { mutableStateOf(false) }
+  var showDrilldownSheet by remember { mutableStateOf(false) }
 
   Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
@@ -78,7 +99,7 @@ fun InsightsScreen(
         )
       }
 
-      // Period Filter
+      // Period Filter (Daily / Weekly / Monthly / Range)
       item {
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
           InsightsPeriod.entries.forEachIndexed { index, period ->
@@ -89,6 +110,31 @@ fun InsightsScreen(
               modifier = Modifier.testTag("insights_tab_${period.name}"),
             ) {
               Text(period.label)
+            }
+          }
+        }
+      }
+
+      // Category include / exclude chips
+      if (state.availableCategories.isNotEmpty()) {
+        item {
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            FilterChip(
+              selected = state.excludedCategories.isEmpty(),
+              onClick = { viewModel.clearCategoryFilters() },
+              label = { Text("All Categories") },
+            )
+            state.availableCategories.forEach { cat ->
+              val included = cat !in state.excludedCategories
+              FilterChip(
+                selected = included,
+                onClick = { viewModel.toggleCategoryFilter(cat) },
+                label = { Text(cat) },
+              )
             }
           }
         }
@@ -112,8 +158,14 @@ fun InsightsScreen(
               InsightsPeriod.MONTHLY ->
                 LocalDate.of(state.monthlySummary.year, state.monthlySummary.month, 1)
                   .format(DateTimeFormatter.ofPattern("MMMM yyyy"))
+              InsightsPeriod.CUSTOM ->
+                "${Formatters.formatShortDate(state.customStartDate)} – ${Formatters.formatShortDate(state.customEndDate)}"
             }
-          Text(periodLabel, style = MaterialTheme.typography.titleLarge)
+          TextButton(
+            onClick = { if (state.period == InsightsPeriod.CUSTOM) showRangePicker = true },
+          ) {
+            Text(periodLabel, style = MaterialTheme.typography.titleLarge)
+          }
           IconButton(onClick = { viewModel.stepForward() }, modifier = Modifier.size(48.dp)) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next period")
           }
@@ -292,7 +344,7 @@ fun InsightsScreen(
               val diffSeconds = m.totalSeconds - m.previousMonthSeconds
               val comparisonText =
                 when {
-                  m.previousMonthSeconds == 0L -> "First recorded month"
+                  m.previousMonthSeconds == 0L -> "Not enough prior data"
                   diffSeconds >= 0L ->
                     "+${Formatters.formatHumanDuration(diffSeconds)} compared to last month"
                   else ->
@@ -350,6 +402,107 @@ fun InsightsScreen(
             )
           }
         }
+
+        InsightsPeriod.CUSTOM -> {
+          val r = state.rangeAnalytics
+          if (r != null) {
+            item {
+              PastelCard(tintColor = accents.warmCream) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text("Custom Range Total", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                      text = Formatters.formatHumanDuration(r.totalFocusSeconds),
+                      style = MaterialTheme.typography.displayMedium,
+                    )
+                  }
+                  OutlinedButton(
+                    onClick = { showRangePicker = true },
+                    shape = RoundedCornerShape(14.dp),
+                  ) { Text("Pick Dates") }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                  text =
+                    if (!r.hasSufficientPriorData) "Not enough prior data"
+                    else if (r.deltaVsPreviousSeconds >= 0) "+${Formatters.formatHumanDuration(r.deltaVsPreviousSeconds)} vs prior period"
+                    else "${Formatters.formatHumanDuration(-r.deltaVsPreviousSeconds)} less than prior period",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+
+            if (r.dailyPoints.isNotEmpty()) {
+              item {
+                PastelCard {
+                  Text("Period Breakdown", style = MaterialTheme.typography.titleMedium)
+                  Spacer(modifier = Modifier.height(10.dp))
+                  PastelBarChart(
+                    points = r.dailyPoints,
+                    barColor = accents.lavender,
+                    secondaryBarColor = accents.blush,
+                  )
+                }
+              }
+            }
+
+            item {
+              CategoryDistributionCard(
+                title = "Categories in Range",
+                items = r.categoryBreakdown,
+                emptyMessage = "No completed focus or timeline blocks in this range.",
+              )
+            }
+          }
+        }
+      }
+
+      // Cross-module Break Time, Untracked Window, Habits & Drill-down Card
+      state.rangeAnalytics?.let { ra ->
+        item {
+          PastelCard(tintColor = accents.powderBlue) {
+            Text("Balance & Rhythm Summary", style = MaterialTheme.typography.titleMedium)
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              InsightStatTile(
+                "Breaks Rested",
+                Formatters.formatHumanDuration(ra.totalBreakSeconds),
+                accents.butter,
+                Modifier.weight(1f),
+              )
+              InsightStatTile(
+                "Habit Check-ins",
+                "${ra.habitSummary.completedCheckIns} done",
+                accents.lavender,
+                Modifier.weight(1f),
+              )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+              text = "Open/unlogged time: ${Formatters.formatHumanDuration(ra.untrackedWindowSeconds)} • ${if (ra.hasSufficientPriorData) "Prior period: ${Formatters.formatHumanDuration(ra.previousPeriodFocusSeconds)}" else "Not enough prior data for comparison"}",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (ra.records.isNotEmpty()) {
+              Spacer(modifier = Modifier.height(8.dp))
+              OutlinedButton(
+                onClick = { showDrilldownSheet = true },
+                modifier = Modifier.fillMaxWidth().testTag("insights_drilldown_button"),
+                shape = RoundedCornerShape(tokens.buttonCornerRadius),
+              ) {
+                Text("Inspect ${ra.records.size} Contributing Record(s)")
+              }
+            }
+          }
+        }
       }
 
       if (state.recentJournals.isNotEmpty()) {
@@ -373,6 +526,60 @@ fun InsightsScreen(
                   )
                 }
               }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (showRangePicker) {
+    val pickerState = rememberDateRangePickerState()
+    DatePickerDialog(
+      onDismissRequest = { showRangePicker = false },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            val s = pickerState.selectedStartDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
+            val e = pickerState.selectedEndDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
+            if (s != null && e != null) viewModel.setCustomRange(s, e)
+            showRangePicker = false
+          }
+        ) { Text("Apply") }
+      },
+      dismissButton = { TextButton(onClick = { showRangePicker = false }) { Text("Cancel") } },
+    ) {
+      DateRangePicker(state = pickerState)
+    }
+  }
+
+  if (showDrilldownSheet && state.rangeAnalytics != null) {
+    val records = state.rangeAnalytics!!.records
+    ModalBottomSheet(
+      onDismissRequest = { showDrilldownSheet = false },
+      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+      LazyColumn(
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        item { Text("Tracked Records (${records.size})", style = MaterialTheme.typography.headlineSmall) }
+        items(records, key = { it.id }) { rec ->
+          PastelCard(tintColor = PastelSwatches.parseColor(rec.colorHex)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(rec.title, style = MaterialTheme.typography.titleSmall)
+                Text(
+                  "${rec.categoryName} • ${rec.sourceLabel} • ${Formatters.formatShortDate(LocalDate.ofEpochDay(rec.dateEpochDay))}",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Text(Formatters.formatHumanDuration(rec.durationSeconds), style = MaterialTheme.typography.titleSmall)
             }
           }
         }
@@ -490,7 +697,6 @@ private fun PastelBarChart(
       val barWidth = (slotWidth * 0.52f).coerceAtMost(36.dp.toPx())
       points.forEachIndexed { idx, p ->
         val left = idx * slotWidth + (slotWidth - barWidth) / 2f
-        // Background track pill
         drawRoundRect(
           color = trackColor,
           topLeft = Offset(left, 0f),

@@ -41,9 +41,11 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Reorder
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -88,7 +90,8 @@ import com.example.data.local.entity.TimerSessionEntity
 import com.example.domain.model.ActivityIcon
 import com.example.domain.model.ClockPlacement
 import com.example.domain.model.DashboardDensity
-import com.example.domain.model.HomeSection
+import com.example.domain.model.DashboardWidgetType
+import com.example.domain.model.DefaultDashboardWidgets
 import com.example.domain.model.PastelSwatches
 import com.example.domain.model.SummaryStyle
 import com.example.timer.formatDuration
@@ -109,6 +112,15 @@ fun HomeScreen(
   onNavigateToTimer: () -> Unit,
   onRequestNotificationPermission: () -> Unit,
   onShowSnackbar: (String) -> Unit,
+  onOpenQuickCapture: () -> Unit = {},
+  onOpenQuickInbox: () -> Unit = {},
+  onOpenSearch: () -> Unit = {},
+  onOpenWidgetsCustomize: () -> Unit = {},
+  onOpenPlanner: () -> Unit = {},
+  onOpenFocusRoom: () -> Unit = {},
+  onOpenGoals: () -> Unit = {},
+  onOpenCountdowns: () -> Unit = {},
+  onOpenInspiration: () -> Unit = {},
   viewModel: HomeViewModel = hiltViewModel(),
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -136,11 +148,9 @@ fun HomeScreen(
       state.completedSessionsToday.filter { it.isQuickActivity }
     }
 
-  val visibleSections =
-    remember(layoutConfig.sectionOrder, layoutConfig.hiddenSections) {
-      val ordered = layoutConfig.sectionOrder.ifEmpty { HomeSection.entries.toList() }
-      val missing = HomeSection.entries.filterNot { it in ordered }
-      (ordered + missing).filterNot { it in layoutConfig.hiddenSections }
+  val activeWidgets =
+    remember(state.preferences.dashboardWidgets) {
+      state.preferences.dashboardWidgets.ifEmpty { DefaultDashboardWidgets.defaults }.filter { it.isVisible }
     }
 
   var localSummaryExpanded by remember(layoutConfig.summaryExpanded) {
@@ -148,8 +158,7 @@ fun HomeScreen(
   }
 
   val isCompact = layoutConfig.density == DashboardDensity.COMPACT
-  val widgetTint =
-    layoutConfig.widgetTintHex?.let { Color(it) } ?: accents.warmCream
+  val widgetTint = layoutConfig.widgetTintHex?.let { Color(it) } ?: accents.warmCream
 
   Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
@@ -162,11 +171,36 @@ fun HomeScreen(
       ),
       verticalArrangement = Arrangement.spacedBy(tokens.sectionSpacing),
     ) {
-      visibleSections.forEachIndexed { sectionIndex, section ->
-        when (section) {
-          HomeSection.CLOCK_GREETING -> {
-            item(key = "section_clock_greeting") {
-              StaggeredEntrance(index = sectionIndex) {
+      // Ensure top header bar with Search, Quick Capture & Widget Customize is always accessible
+      if (activeWidgets.none { it.type == DashboardWidgetType.CLOCK_DATE }) {
+        item(key = "home_utility_header") {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = layoutConfig.customGreeting.trim().ifBlank { Formatters.greetingForHour(currentHour) },
+              style = MaterialTheme.typography.displayMedium,
+              modifier = Modifier.testTag("home_greeting_text"),
+            )
+            Row {
+              IconButton(onClick = onOpenSearch, modifier = Modifier.testTag("home_search_button")) {
+                Icon(Icons.Outlined.Search, contentDescription = "Search")
+              }
+              IconButton(onClick = onOpenWidgetsCustomize, modifier = Modifier.testTag("home_widgets_button")) {
+                Icon(Icons.Outlined.DashboardCustomize, contentDescription = "Customize widgets")
+              }
+            }
+          }
+        }
+      }
+
+      activeWidgets.forEachIndexed { widgetIndex, widget ->
+        when (widget.type) {
+          DashboardWidgetType.CLOCK_DATE -> {
+            item(key = "widget_${widget.id}") {
+              StaggeredEntrance(index = widgetIndex) {
                 Column(
                   modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                   verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp),
@@ -195,14 +229,22 @@ fun HomeScreen(
                       )
                     }
 
-                    if (clockConfig.showHomeClock && layoutConfig.clockPlacement == ClockPlacement.HEADER_INLINE) {
-                      Spacer(modifier = Modifier.width(8.dp))
-                      HomeClockWidget(
-                        clockConfig = clockConfig,
-                        use24HourFormat = state.preferences.use24HourFormat,
-                        today = state.today,
-                        compactInline = true,
-                      )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                      IconButton(onClick = onOpenSearch, modifier = Modifier.testTag("home_search_button")) {
+                        Icon(Icons.Outlined.Search, contentDescription = "Search Everything")
+                      }
+                      IconButton(onClick = onOpenWidgetsCustomize, modifier = Modifier.testTag("home_widgets_button")) {
+                        Icon(Icons.Outlined.DashboardCustomize, contentDescription = "Customize Widgets")
+                      }
+                      if (clockConfig.showHomeClock && layoutConfig.clockPlacement == ClockPlacement.HEADER_INLINE) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        HomeClockWidget(
+                          clockConfig = clockConfig,
+                          use24HourFormat = state.preferences.use24HourFormat,
+                          today = state.today,
+                          compactInline = true,
+                        )
+                      }
                     }
                   }
 
@@ -218,9 +260,9 @@ fun HomeScreen(
             }
           }
 
-          HomeSection.SUMMARY -> {
-            item(key = "section_summary") {
-              StaggeredEntrance(index = sectionIndex) {
+          DashboardWidgetType.WEEKLY_PROGRESS -> {
+            item(key = "widget_${widget.id}") {
+              StaggeredEntrance(index = widgetIndex) {
                 DailySummaryWidget(
                   totalTrackedSeconds = state.totalTrackedSecondsToday,
                   productiveSeconds = state.productiveSecondsToday,
@@ -237,9 +279,21 @@ fun HomeScreen(
             }
           }
 
-          HomeSection.QUICK_ACTIONS -> {
+          DashboardWidgetType.QUICK_CAPTURE -> {
+            item(key = "widget_${widget.id}") {
+              StaggeredEntrance(index = widgetIndex) {
+                QuickCaptureDashboardWidget(
+                  config = widget,
+                  onOpenQuickCapture = onOpenQuickCapture,
+                  onOpenInbox = onOpenQuickInbox,
+                )
+              }
+            }
+          }
+
+          DashboardWidgetType.TODAYS_TASKS -> {
             item(key = "section_quick_actions") {
-              StaggeredEntrance(index = sectionIndex) {
+              StaggeredEntrance(index = widgetIndex) {
                 Row(
                   modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                   horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -291,20 +345,14 @@ fun HomeScreen(
                     border = BorderStroke(1.dp, tokens.cardBorder),
                     modifier = Modifier.height(48.dp).testTag("home_templates_button"),
                   ) {
-                    Icon(
-                      Icons.Outlined.AutoAwesome,
-                      contentDescription = null,
-                      modifier = Modifier.size(18.dp),
-                    )
+                    Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Templates")
                   }
                 }
               }
             }
-          }
 
-          HomeSection.CHECKLIST -> {
             item(key = "section_checklist_header") {
               Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -312,7 +360,7 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 Text(
-                  text = "Today's Activities",
+                  text = widget.customTitle.ifBlank { "Today's Activities" },
                   style = MaterialTheme.typography.headlineSmall,
                 )
                 if (state.plans.size > 1) {
@@ -320,11 +368,7 @@ fun HomeScreen(
                     onClick = { viewModel.toggleReorderMode() },
                     modifier = Modifier.testTag("home_reorder_toggle"),
                   ) {
-                    Icon(
-                      imageVector = Icons.Outlined.Reorder,
-                      contentDescription = null,
-                      modifier = Modifier.size(18.dp),
-                    )
+                    Icon(Icons.Outlined.Reorder, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(if (state.isReorderMode) "Done" else "Reorder")
                   }
@@ -345,22 +389,18 @@ fun HomeScreen(
                       contentScale = ContentScale.Crop,
                       modifier =
                         Modifier.fillMaxWidth()
-                          .height(170.dp)
+                          .height(160.dp)
                           .clip(RoundedCornerShape(tokens.cardCornerRadius)),
                     )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                      text = "A calm, open page",
-                      style = MaterialTheme.typography.headlineSmall,
-                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(text = "A calm, open page", style = MaterialTheme.typography.headlineSmall)
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                      text =
-                        "Add activities you'd like to make room for today, or tap Quick Activity whenever inspiration strikes.",
+                      text = "Add activities you'd like to make room for today, or tap Quick Activity whenever inspiration strikes.",
                       style = MaterialTheme.typography.bodyMedium,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     Button(
                       onClick = { onNavigateToTaskEditor(null, state.today.toEpochDay(), false) },
                       colors =
@@ -409,24 +449,82 @@ fun HomeScreen(
             }
           }
 
-          HomeSection.QUICK_HISTORY -> {
-            if (quickSessionsToday.isNotEmpty()) {
-              item(key = "section_quick_history_header") {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                  text = "Spontaneous Quick Activities",
-                  style = MaterialTheme.typography.headlineSmall,
-                )
-              }
-              itemsIndexed(quickSessionsToday, key = { _, s -> "quick_${s.id}" }) { _, session ->
-                QuickSessionHistoryCard(
-                  session = session,
-                  use24Hour = state.preferences.use24HourFormat,
-                  onSaveAsTemplate = { viewModel.saveQuickSessionAsTemplate(session) },
-                )
-              }
+          DashboardWidgetType.HABIT_CHECKLIST -> {
+            item(key = "widget_${widget.id}") {
+              HabitsTodayDashboardWidget(
+                config = widget,
+                habits = state.habitsToday,
+                onToggleHabit = { viewModel.toggleHabitToday(it.habit) },
+                onOpenHabits = onOpenPlanner,
+              )
             }
           }
+
+          DashboardWidgetType.DAILY_TIMELINE -> {
+            item(key = "widget_${widget.id}") {
+              TimelineTodayDashboardWidget(
+                config = widget,
+                entries = state.timelineToday,
+                onOpenPlanner = onOpenPlanner,
+              )
+            }
+          }
+
+          DashboardWidgetType.FOCUS_TIMER -> {
+            item(key = "widget_${widget.id}") {
+              FocusQuickWidget(
+                config = widget,
+                activeTimer = state.activeTimer,
+                onOpenFocusRoom = onOpenFocusRoom,
+                onOpenTimer = onNavigateToTimer,
+              )
+            }
+          }
+
+          DashboardWidgetType.GOAL_PROGRESS -> {
+            item(key = "widget_${widget.id}") {
+              GoalsDashboardWidget(
+                config = widget,
+                goals = state.activeGoals,
+                onIncrementGoal = viewModel::incrementGoalQuick,
+                onOpenGoals = onOpenGoals,
+              )
+            }
+          }
+
+          DashboardWidgetType.COUNTDOWN -> {
+            item(key = "widget_${widget.id}") {
+              CountdownDashboardWidget(
+                config = widget,
+                countdowns = state.countdowns,
+                onOpenCountdowns = onOpenCountdowns,
+              )
+            }
+          }
+
+          DashboardWidgetType.DAILY_INSPIRATION -> {
+            item(key = "widget_${widget.id}") {
+              DailyInspirationDashboardWidget(
+                config = widget,
+                quote = state.dailyQuote,
+                onOpenInspiration = onOpenInspiration,
+              )
+            }
+          }
+        }
+      }
+
+      if (quickSessionsToday.isNotEmpty()) {
+        item(key = "section_quick_history_header") {
+          Spacer(modifier = Modifier.height(4.dp))
+          Text(text = "Spontaneous Quick Activities", style = MaterialTheme.typography.headlineSmall)
+        }
+        itemsIndexed(quickSessionsToday, key = { _, s -> "quick_${s.id}" }) { _, session ->
+          QuickSessionHistoryCard(
+            session = session,
+            use24Hour = state.preferences.use24HourFormat,
+            onSaveAsTemplate = { viewModel.saveQuickSessionAsTemplate(session) },
+          )
         }
       }
     }
@@ -504,10 +602,7 @@ private fun DailySummaryWidget(
             text = "Today • ${Formatters.formatHumanDuration(totalTrackedSeconds)}",
             style = MaterialTheme.typography.titleMedium,
           )
-          PastelPillBadge(
-            text = "$completedCount / $totalCount done",
-            color = accents.lavender,
-          )
+          PastelPillBadge(text = "$completedCount / $totalCount done", color = accents.lavender)
         }
         Spacer(modifier = Modifier.height(8.dp))
         LinearProgressIndicator(
@@ -524,24 +619,9 @@ private fun DailySummaryWidget(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          MiniStatChip(
-            label = "Total",
-            value = Formatters.formatHumanDuration(totalTrackedSeconds),
-            color = accents.lavender,
-            modifier = Modifier.weight(1f),
-          )
-          MiniStatChip(
-            label = "Productive",
-            value = Formatters.formatHumanDuration(productiveSeconds),
-            color = accents.powderBlue,
-            modifier = Modifier.weight(1f),
-          )
-          MiniStatChip(
-            label = "Leisure",
-            value = Formatters.formatHumanDuration(leisureSeconds),
-            color = accents.blush,
-            modifier = Modifier.weight(1f),
-          )
+          MiniStatChip("Total", Formatters.formatHumanDuration(totalTrackedSeconds), accents.lavender, Modifier.weight(1f))
+          MiniStatChip("Productive", Formatters.formatHumanDuration(productiveSeconds), accents.powderBlue, Modifier.weight(1f))
+          MiniStatChip("Leisure", Formatters.formatHumanDuration(leisureSeconds), accents.blush, Modifier.weight(1f))
         }
       }
 
@@ -564,10 +644,7 @@ private fun DailySummaryWidget(
             )
           }
           Row(verticalAlignment = Alignment.CenterVertically) {
-            PastelPillBadge(
-              text = "$completedCount / $totalCount done",
-              color = accents.lavender,
-            )
+            PastelPillBadge(text = "$completedCount / $totalCount done", color = accents.lavender)
             Spacer(modifier = Modifier.width(4.dp))
             Icon(
               imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
@@ -581,22 +658,9 @@ private fun DailySummaryWidget(
         AnimatedVisibility(visible = expanded) {
           Column {
             Spacer(modifier = Modifier.height(12.dp))
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              MiniStatChip(
-                label = "Productive",
-                value = Formatters.formatHumanDuration(productiveSeconds),
-                color = accents.powderBlue,
-                modifier = Modifier.weight(1f),
-              )
-              MiniStatChip(
-                label = "Leisure",
-                value = Formatters.formatHumanDuration(leisureSeconds),
-                color = accents.blush,
-                modifier = Modifier.weight(1f),
-              )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              MiniStatChip("Productive", Formatters.formatHumanDuration(productiveSeconds), accents.powderBlue, Modifier.weight(1f))
+              MiniStatChip("Leisure", Formatters.formatHumanDuration(leisureSeconds), accents.blush, Modifier.weight(1f))
             }
           }
         }
@@ -614,12 +678,7 @@ private fun DailySummaryWidget(
 }
 
 @Composable
-private fun MiniStatChip(
-  label: String,
-  value: String,
-  color: Color,
-  modifier: Modifier = Modifier,
-) {
+private fun MiniStatChip(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
   val tokens = LocalDesignTokens.current
   val bg =
     lerp(tokens.cardFill.copy(alpha = 1f), color, if (tokens.isDark) 0.25f else 0.35f)
@@ -631,16 +690,8 @@ private fun MiniStatChip(
     border = BorderStroke(0.75.dp, tokens.cardBorder.copy(alpha = 0.6f)),
   ) {
     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-      Text(
-        text = label,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      Text(
-        text = value,
-        style = MaterialTheme.typography.titleLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
+      Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      Text(value, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
     }
   }
 }
@@ -680,50 +731,26 @@ private fun ActivityPlanCard(
     )
   val checkColor by
     animateColorAsState(
-      targetValue =
-        if (plan.isCompleted) tokens.accent else MaterialTheme.colorScheme.onSurface,
+      targetValue = if (plan.isCompleted) tokens.accent else MaterialTheme.colorScheme.onSurface,
       animationSpec = tween(durationMillis = (220 * tokens.effectiveAnimationScale).toInt()),
       label = "check_color_${plan.id}",
     )
   var menuExpanded by remember { mutableStateOf(false) }
 
-  PastelCard(
-    tintColor = cardTint,
-    modifier = Modifier.fillMaxWidth().testTag("activity_card_${plan.id}"),
-  ) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      IconButton(
-        onClick = onToggleCompleted,
-        modifier = Modifier.size(48.dp).testTag("toggle_complete_${plan.id}"),
-      ) {
+  PastelCard(tintColor = cardTint, modifier = Modifier.fillMaxWidth().testTag("activity_card_${plan.id}")) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+      IconButton(onClick = onToggleCompleted, modifier = Modifier.size(48.dp).testTag("toggle_complete_${plan.id}")) {
         Icon(
-          imageVector =
-            if (plan.isCompleted) Icons.Filled.CheckCircle
-            else Icons.Outlined.CheckCircleOutline,
+          imageVector = if (plan.isCompleted) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircleOutline,
           contentDescription = if (plan.isCompleted) "Mark incomplete" else "Mark completed",
           tint = checkColor,
-          modifier =
-            Modifier.graphicsLayer {
-              scaleX = checkScale
-              scaleY = checkScale
-            },
+          modifier = Modifier.graphicsLayer { scaleX = checkScale; scaleY = checkScale },
         )
       }
 
       Column(modifier = Modifier.weight(1f)) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          Icon(
-            imageVector = ActivityIcon.fromKey(plan.iconKey).icon,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          Icon(ActivityIcon.fromKey(plan.iconKey).icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
           Text(
             text = plan.title,
             style = MaterialTheme.typography.titleMedium,
@@ -733,14 +760,9 @@ private fun ActivityPlanCard(
           )
         }
         Spacer(modifier = Modifier.height(4.dp))
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           PastelPillBadge(text = plan.categoryName, color = cardTint)
-          if (plan.isOptional) {
-            PastelPillBadge(text = "Optional", color = MaterialTheme.colorScheme.surfaceVariant)
-          }
+          if (plan.isOptional) PastelPillBadge(text = "Optional", color = MaterialTheme.colorScheme.surfaceVariant)
         }
       }
 
@@ -749,11 +771,7 @@ private fun ActivityPlanCard(
           IconButton(onClick = onMoveUp, enabled = index > 0, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move up")
           }
-          IconButton(
-            onClick = onMoveDown,
-            enabled = index < totalCount - 1,
-            modifier = Modifier.size(48.dp),
-          ) {
+          IconButton(onClick = onMoveDown, enabled = index < totalCount - 1, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move down")
           }
         }
@@ -765,12 +783,8 @@ private fun ActivityPlanCard(
           shape = RoundedCornerShape(tokens.buttonCornerRadius),
           colors =
             ButtonDefaults.filledTonalButtonColors(
-              containerColor =
-                if (item.isCurrentlyActive) MaterialTheme.colorScheme.onSurface
-                else cardTint.copy(alpha = 0.7f),
-              contentColor =
-                if (item.isCurrentlyActive) MaterialTheme.colorScheme.surface
-                else MaterialTheme.colorScheme.onSurface,
+              containerColor = if (item.isCurrentlyActive) MaterialTheme.colorScheme.onSurface else cardTint.copy(alpha = 0.7f),
+              contentColor = if (item.isCurrentlyActive) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
             ),
           modifier = Modifier.height(48.dp).testTag("start_activity_${plan.id}"),
         ) {
@@ -788,38 +802,10 @@ private fun ActivityPlanCard(
             Icon(Icons.Filled.MoreVert, contentDescription = "Activity options")
           }
           DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-            DropdownMenuItem(
-              text = { Text("Edit") },
-              leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
-              onClick = {
-                menuExpanded = false
-                onEdit()
-              },
-            )
-            DropdownMenuItem(
-              text = { Text("Duplicate") },
-              leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
-              onClick = {
-                menuExpanded = false
-                onDuplicate()
-              },
-            )
-            DropdownMenuItem(
-              text = { Text("Save as Template") },
-              leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, contentDescription = null) },
-              onClick = {
-                menuExpanded = false
-                onSaveTemplate()
-              },
-            )
-            DropdownMenuItem(
-              text = { Text("Remove from today") },
-              leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
-              onClick = {
-                menuExpanded = false
-                onRemoveFromToday()
-              },
-            )
+            DropdownMenuItem(text = { Text("Edit") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { menuExpanded = false; onEdit() })
+            DropdownMenuItem(text = { Text("Duplicate") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) }, onClick = { menuExpanded = false; onDuplicate() })
+            DropdownMenuItem(text = { Text("Save as Template") }, leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null) }, onClick = { menuExpanded = false; onSaveTemplate() })
+            DropdownMenuItem(text = { Text("Remove from today") }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) }, onClick = { menuExpanded = false; onRemoveFromToday() })
           }
         }
       }
@@ -838,30 +824,14 @@ private fun ActivityPlanCard(
     }
 
     Spacer(modifier = Modifier.height(if (isCompact) 6.dp else 10.dp))
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text(
-        text = "Tracked ${Formatters.formatHumanDuration(item.trackedSeconds)}",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
-      Text(
-        text = "Goal ${Formatters.formatMinutesLabel(plan.targetDurationMinutes)}",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
+    Row(modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+      Text("Tracked ${Formatters.formatHumanDuration(item.trackedSeconds)}", style = MaterialTheme.typography.labelMedium)
+      Text("Goal ${Formatters.formatMinutesLabel(plan.targetDurationMinutes)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Spacer(modifier = Modifier.height(6.dp))
     LinearProgressIndicator(
       progress = { animatedProgress },
-      modifier =
-        Modifier.fillMaxWidth()
-          .padding(horizontal = 12.dp)
-          .height(6.dp)
-          .clip(RoundedCornerShape(6.dp)),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(6.dp).clip(RoundedCornerShape(6.dp)),
       color = MaterialTheme.colorScheme.onSurface,
       trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
     )
@@ -869,49 +839,21 @@ private fun ActivityPlanCard(
 }
 
 @Composable
-private fun QuickSessionHistoryCard(
-  session: TimerSessionEntity,
-  use24Hour: Boolean,
-  onSaveAsTemplate: () -> Unit,
-) {
+private fun QuickSessionHistoryCard(session: TimerSessionEntity, use24Hour: Boolean, onSaveAsTemplate: () -> Unit) {
   val tint = PastelSwatches.parseColor(session.colorHex)
   PastelCard(tintColor = tint) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Box(
-        modifier =
-          Modifier.size(38.dp).clip(CircleShape).background(tint.copy(alpha = 0.65f)),
-        contentAlignment = Alignment.Center,
-      ) {
-        Icon(
-          imageVector = ActivityIcon.fromKey(session.iconKey).icon,
-          contentDescription = null,
-          modifier = Modifier.size(20.dp),
-          tint = MaterialTheme.colorScheme.onSurface,
-        )
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+      Box(modifier = Modifier.size(38.dp).clip(CircleShape).background(tint.copy(alpha = 0.65f)), contentAlignment = Alignment.Center) {
+        Icon(ActivityIcon.fromKey(session.iconKey).icon, contentDescription = null, modifier = Modifier.size(20.dp))
       }
       Spacer(modifier = Modifier.width(12.dp))
       Column(modifier = Modifier.weight(1f)) {
         Text(session.activityNameSnapshot, style = MaterialTheme.typography.titleMedium)
-        Text(
-          text =
-            "${session.categoryNameSnapshot} • ${Formatters.formatTimestamp(session.startTimestampMillis, use24Hour)}",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Text("${session.categoryNameSnapshot} • ${Formatters.formatTimestamp(session.startTimestampMillis, use24Hour)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
       Column(horizontalAlignment = Alignment.End) {
-        Text(
-          text = formatDuration(session.actualActiveSeconds),
-          fontFamily = JetBrainsMonoFontFamily,
-          fontWeight = FontWeight.SemiBold,
-          style = MaterialTheme.typography.titleSmall,
-        )
-        TextButton(onClick = onSaveAsTemplate) {
-          Text("Save Template", style = MaterialTheme.typography.labelSmall)
-        }
+        Text(formatDuration(session.actualActiveSeconds), fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+        TextButton(onClick = onSaveAsTemplate) { Text("Save Template", style = MaterialTheme.typography.labelSmall) }
       }
     }
   }
@@ -934,15 +876,8 @@ private fun TemplatesPickerSheet(
     containerColor = tokens.cardFill.copy(alpha = if (tokens.isDark) 0.94f else 0.96f),
     shape = RoundedCornerShape(topStart = tokens.cardCornerRadius, topEnd = tokens.cardCornerRadius),
   ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text("Reusable Templates", style = MaterialTheme.typography.headlineSmall)
         TextButton(onClick = onCreateNewTemplate) {
           Icon(Icons.Filled.Add, contentDescription = null)
@@ -950,11 +885,9 @@ private fun TemplatesPickerSheet(
           Text("New Template")
         }
       }
-
       if (templates.isEmpty()) {
         Text(
-          text =
-            "Save any activity or quick session as a template to add it to future days in a single tap.",
+          "Save any activity or quick session as a template to add it to future days in a single tap.",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.padding(vertical = 12.dp),
@@ -962,35 +895,15 @@ private fun TemplatesPickerSheet(
       } else {
         templates.forEach { tpl ->
           val tint = PastelSwatches.parseColor(tpl.colorHex)
-          Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(tokens.cardCornerRadius),
-            color = tint.copy(alpha = 0.25f),
-            border = BorderStroke(1.dp, tokens.cardBorder),
-          ) {
-            Row(
-              modifier = Modifier.padding(12.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Icon(
-                imageVector = ActivityIcon.fromKey(tpl.iconKey).icon,
-                contentDescription = null,
-                modifier = Modifier.size(22.dp),
-              )
+          Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(tokens.cardCornerRadius), color = tint.copy(alpha = 0.25f), border = BorderStroke(1.dp, tokens.cardBorder)) {
+            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+              Icon(ActivityIcon.fromKey(tpl.iconKey).icon, contentDescription = null, modifier = Modifier.size(22.dp))
               Spacer(modifier = Modifier.width(10.dp))
               Column(modifier = Modifier.weight(1f).clickable { onEditTemplate(tpl) }) {
                 Text(tpl.title, style = MaterialTheme.typography.titleMedium)
-                Text(
-                  text =
-                    "${tpl.categoryNameSnapshot} • ${Formatters.formatMinutesLabel(tpl.targetDurationMinutes)}",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text("${tpl.categoryNameSnapshot} • ${Formatters.formatMinutesLabel(tpl.targetDurationMinutes)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
               }
-              FilledTonalButton(
-                onClick = { onAddToToday(tpl) },
-                shape = RoundedCornerShape(tokens.buttonCornerRadius),
-              ) {
+              FilledTonalButton(onClick = { onAddToToday(tpl) }, shape = RoundedCornerShape(tokens.buttonCornerRadius)) {
                 Text("Add Today")
               }
             }
