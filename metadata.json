@@ -1,0 +1,6 @@
+{
+  "name": "Little Days",
+  "description": "A cozy pastel daily planner and flexible time-tracking journal — Your day, your pace. Make room for everything.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

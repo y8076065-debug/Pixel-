@@ -1,0 +1,502 @@
+# Build Little Days — Full Android Application
+
+Act as a senior Android developer, UI/UX designer and software architect.
+
+Build a complete, production-quality Android application called **Little Days**.
+
+Do not create just a UI prototype. Build a fully functional application with working navigation, local database, timers, notifications, calendar, analytics and settings.
+
+## 1. Product vision
+
+Little Days is a personal time-tracking and flexible daily planning application.
+
+Its philosophy:
+
+"Your day, your pace. Make room for everything."
+
+Users create daily activities with target durations, start them whenever they want, and track how much time they actually spend.
+
+This is NOT a traditional timetable application.
+
+There must be no compulsory start times such as 3:30 PM for studying or 5 PM for exercise.
+
+The user decides when to start each activity.
+
+## 2. Technology stack
+
+Use native Android development:
+
+- Kotlin
+- Jetpack Compose
+- Material 3
+- Room Database
+- DataStore Preferences
+- Kotlin Coroutines and Flow
+- Navigation Compose
+- WorkManager where appropriate
+- Android foreground service for reliable active timer operation
+- Android notification APIs
+
+Architecture:
+- MVVM
+- Repository pattern
+- Clean separation of UI, domain and data layers
+- Dependency injection using Hilt
+- Kotlin serialization for data export
+
+Minimum Android version: Android 8.0 (API 26), unless a specific dependency requires otherwise.
+
+## 3. Design system
+
+Create a beautiful cozy pastel interface.
+
+IMPORTANT: Do NOT use sage green or make green the primary accent.
+
+Colour palette:
+
+- Lavender: #BDA8E8
+- Blush pink: #F0BFD2
+- Butter yellow: #F3D49B
+- Peach: #F2B99E
+- Powder blue: #B6D2EF
+- Warm cream: #FFF3E4
+- Deep plum text: #352D40
+
+Design requirements:
+
+- Warm ivory backgrounds.
+- Deep plum typography.
+- Soft pastel cards.
+- Rounded corners.
+- Subtle shadows.
+- Beautiful typography.
+- Simple line icons.
+- Smooth, subtle animations.
+- Excellent spacing.
+- Clean layouts with no unnecessary clutter.
+- Consistent iconography.
+- Beautiful empty states.
+
+Include a fully designed dark mode using deep plum and charcoal backgrounds with muted pastel accents.
+
+Do not use excessive gradients, neon colours, excessive glassmorphism or generic corporate dashboard designs.
+
+The application should feel like a mixture of a beautiful digital journal and a modern personal productivity application.
+
+## 4. Main navigation
+
+Create four primary navigation destinations:
+
+1. Home
+2. Calendar
+3. Insights
+4. Settings
+
+Use a clean bottom navigation bar.
+
+The main screen must be immediately understandable.
+
+## 5. Home dashboard
+
+Display:
+
+- Greeting and current date.
+- Total tracked time today.
+- Productive time.
+- Leisure time.
+- Completed activities.
+- Daily completion progress.
+- Today's activity checklist.
+- Current active session.
+- Quick Activity button.
+- Add Task button.
+- Start Session button.
+
+Every activity should appear as a colourful card.
+
+Each card should display:
+
+- Activity name.
+- Category.
+- Target duration.
+- Actual tracked duration.
+- Progress indicator.
+- Completion status.
+- Start button.
+
+Allow users to reorder activities.
+
+Provide a pleasant empty state when no activities exist.
+
+## 6. Development priorities and reliability
+
+Build the timer engine and database early.
+
+A beautiful dashboard is not enough: reliable background timers and accurate historical tracking are essential to Little Days.
+
+The first milestone must be a working Android APK that includes:
+
+- The dashboard.
+- Task creation and editing.
+- Offline local storage.
+- A functional timer.
+
+After this milestone, expand the application into the complete feature set.
+
+Do not sacrifice timer reliability or data integrity just to finish the UI faster.
+
+## 7. Task management
+
+Users must be able to:
+
+- Create activities.
+- Edit activities.
+- Delete activities.
+- Duplicate activities.
+- Set custom target durations.
+- Choose colours.
+- Choose icons.
+- Add descriptions.
+- Assign categories.
+- Mark activities as optional.
+- Configure repeat frequency.
+- Assign activities to specific dates.
+- Create reusable task templates.
+
+Categories should initially include:
+
+- Learning
+- Work
+- Fitness
+- Gaming
+- Personal
+- Leisure
+- Reading
+- Custom
+
+Allow unlimited custom categories.
+
+Each activity should have a classification:
+
+- Productive
+- Leisure
+- Exercise
+- Personal care
+- Other
+
+Allow users to customise classifications.
+
+Support three types of task scheduling:
+
+1. One-time activity.
+2. Daily recurring activity.
+3. Selected weekdays or custom dates.
+
+IMPORTANT: Scheduling means deciding which days an activity appears. It must never force a specific start time.
+
+## 8. Advanced timer system
+
+This is one of the most important features.
+
+Implement a reliable timer system.
+
+Timer modes:
+
+- Countdown timer.
+- Stopwatch timer.
+
+Countdown behaviour:
+
+1. User selects an activity.
+2. User starts the session.
+3. Timer starts immediately.
+4. Show elapsed time and remaining time.
+5. Notify user when the target duration is reached.
+6. Allow extending the session.
+7. Allow finishing early.
+8. Allow pausing and resuming.
+
+Stopwatch behaviour:
+
+- Starts at zero.
+- Counts upward.
+- Can be paused and resumed.
+- Can be finished manually.
+
+Additional requirements:
+
+- Background timer support.
+- Foreground service where required.
+- Persistent ongoing timer notification.
+- Timer completion notification.
+- Pause and resume notifications.
+- Recover active sessions after app restarts.
+- Prevent duplicate session recording.
+- Correctly handle device time changes and process termination.
+- Exclude paused duration from recorded active time.
+- Save session start, pause, resume and end information.
+- Use monotonic elapsed-time measurement for active session accuracy.
+
+Do not depend exclusively on WorkManager for precise countdown completion.
+
+Create a beautiful full-screen timer interface with:
+
+- Large readable timer.
+- Activity name.
+- Category colour.
+- Circular progress indicator.
+- Pause/resume button.
+- Finish button.
+- Extend button.
+- Optional break timer.
+
+Allow only one active tracked session at a time in the initial version.
+
+## 9. Quick Activity
+
+Users should be able to track activities that were never planned.
+
+Example:
+
+A user randomly spends 45 minutes learning video editing.
+
+They press Quick Activity, enter the name, select a category and start tracking.
+
+The activity must be recorded in the day's history and analytics.
+
+Allow users to save quick activities as reusable tasks.
+
+## 10. Calendar and historical days
+
+Create a beautiful monthly calendar.
+
+Features:
+
+- Navigate between months.
+- Select any previous date.
+- View daily activity history.
+- View completed and incomplete tasks.
+- View total tracked duration.
+- View category distribution.
+- Edit historical activity records.
+- Add activities to future dates.
+- Copy one day's checklist to another date.
+
+Show subtle pastel indicators on dates with recorded activity.
+
+Selecting a date must open its complete daily overview.
+
+Do not fabricate data for dates without records.
+
+## 11. Analytics and insights
+
+Create a dedicated Insights screen.
+
+Include:
+
+Daily analytics:
+- Total tracked hours.
+- Productive hours.
+- Leisure hours.
+- Exercise duration.
+- Category distribution.
+- Completed activities.
+
+Weekly analytics:
+- Total weekly tracked time.
+- Daily comparison.
+- Average daily tracked time.
+- Most tracked categories.
+- Planned versus actual duration.
+
+Monthly analytics:
+- Total time per category.
+- Monthly activity trends.
+- Activity consistency.
+- Historical comparisons.
+
+Use beautiful charts with pastel colours.
+
+Include filters for daily, weekly and monthly views.
+
+Distinguish between productive time and total tracked time.
+
+Never label leisure or rest as wasted time.
+
+Avoid guilt-based scores or punishment-based streak systems.
+
+## 12. Journal and personal tracking
+
+Include an optional daily journal.
+
+Users can write:
+
+- What they accomplished.
+- What they learned.
+- How their day felt.
+- Notes for tomorrow.
+
+Include an optional simple mood selection.
+
+Keep journal data private and stored locally.
+
+## 13. Settings
+
+Include:
+
+- Light mode.
+- Dark mode.
+- System theme.
+- Colour theme selection.
+- Notification settings.
+- Timer preferences.
+- Default task duration.
+- Week starting day.
+- Time format.
+- Data export.
+- Backup and restore.
+- Clear application data.
+- About Little Days.
+
+Provide at least three alternative pastel themes while keeping the default palette consistent.
+
+## 14. Database design
+
+Use Room with appropriate entities and relationships.
+
+Create data models for:
+
+- Task
+- Category
+- DailyPlan
+- TimerSession
+- DailyJournal
+- UserPreferences
+
+Store actual historical sessions independently of recurring task definitions.
+
+A session should include:
+
+- Unique ID.
+- Task ID when applicable.
+- Activity name snapshot.
+- Category snapshot.
+- Classification.
+- Target duration.
+- Actual active duration.
+- Start timestamp.
+- End timestamp.
+- Completion status.
+- Session notes.
+
+Use database migrations rather than destructive database resets.
+
+Make historical records reliable even when users later rename or delete tasks.
+
+## 15. Data privacy and offline-first functionality
+
+The application must work without an internet connection.
+
+Do not require:
+
+- User registration.
+- Cloud accounts.
+- Online authentication.
+- Subscription services.
+- External analytics services.
+
+Keep user information on the device.
+
+Provide local JSON backup and restore and CSV export for activity history.
+
+Validate imported backup files before restoring them.
+
+## 16. User experience requirements
+
+- All buttons must work.
+- No fake functionality.
+- No dead navigation.
+- No placeholder analytics pretending to be real user data.
+- No hardcoded sample activities in the production dashboard.
+- Provide onboarding for first-time users.
+- Provide helpful empty states.
+- Provide loading and error states.
+- Support different Android screen sizes.
+- Use accessible touch targets.
+- Support system font scaling.
+- Avoid unnecessary permission requests.
+
+Ask for notification permission at an appropriate point.
+
+Explain why notifications are useful before requesting permission.
+
+## 17. Testing requirements
+
+Test:
+
+- Task creation and editing.
+- Task recurrence.
+- Date-specific activities.
+- Countdown timer accuracy.
+- Stopwatch accuracy.
+- Pause and resume.
+- Timer background operation.
+- Notifications.
+- App process termination and recovery.
+- Duplicate session prevention.
+- Database persistence.
+- Historical calendar navigation.
+- Analytics calculations.
+- Data export and restore.
+- Dark mode.
+- Empty states.
+
+## 18. Development instructions
+
+Work in structured phases.
+
+PHASE 1:
+Set up the project, architecture, design system, database and navigation.
+
+PHASE 2:
+Build the dashboard, task management and reusable templates.
+
+PHASE 3:
+Build the complete timer engine, foreground operation and notifications.
+
+PHASE 4:
+Build the calendar, historical activity views and Quick Activity.
+
+PHASE 5:
+Build analytics, journal and insights.
+
+PHASE 6:
+Build settings, themes, export and backup.
+
+PHASE 7:
+Test everything, resolve bugs and polish the complete application.
+
+At the end of each phase:
+- Explain what was implemented.
+- Identify completed functionality.
+- Run available tests.
+- Fix build errors.
+- Continue to the next phase.
+
+Do not stop after producing a design mockup or basic project skeleton.
+
+Prioritise functional correctness, excellent user experience and maintainable code.
+
+## FINAL GOAL
+
+Deliver a complete, beautiful, reliable Android application named:
+
+LITTLE DAYS
+
+Tagline:
+
+"Make room for everything."
+
+It should help users understand how they spend their days, build flexible routines, track their activities and balance productivity with enjoyment.
+
+The user controls their time. The application should never control the user's schedule.

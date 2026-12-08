@@ -1,0 +1,284 @@
+LITTLE DAYS — ADVANCED DESIGN & PERSONALIZATION SYSTEM
+
+Upgrade the existing Little Days application with a complete, premium UI/UX customization system. Do not rebuild the app from scratch. Preserve all existing functionality, data, features, and offline-first architecture.
+
+The goal is to make Little Days feel like a premium iOS-quality productivity application with exceptional visual details, smooth animations, beautiful typography, and extensive personalization.
+
+1. LIQUID GLASS MODE — A SEPARATE DESIGN MODE
+
+Create a dedicated design mode called "Liquid Glass".
+
+This must be a complete application-wide visual mode, not simply a blur effect on cards.
+
+Visual direction:
+- Inspired by Apple's iOS Liquid Glass design language.
+- Translucent floating surfaces.
+- Beautiful layered glass panels.
+- Realistic background blur.
+- Subtle light reflections and highlights.
+- Soft transparent borders.
+- Gentle depth and layered shadows.
+- Floating bottom navigation.
+- Glass-style buttons, widgets, dialogs, menus and sheets.
+- Rounded translucent containers.
+- Beautiful light refraction-inspired visual details.
+- Carefully controlled transparency.
+
+Glass surfaces should adapt to the background and maintain excellent readability.
+
+IMPORTANT:
+- Avoid excessive blur.
+- Avoid making every element transparent.
+- Keep text readable.
+- Use subtle glass effects instead of excessive decoration.
+- Make it feel sophisticated, not futuristic or cyberpunk.
+
+2. EXTREMELY REFINED SHAPES & FINISHING
+
+Improve the entire application's geometry.
+
+Requirements:
+- Consistent rounded corners.
+- Smooth continuous-looking curves.
+- Soft pill-shaped controls.
+- Perfectly aligned icons.
+- Consistent padding and spacing.
+- Balanced visual hierarchy.
+- Carefully designed empty states.
+- No awkward borders or overlapping elements.
+- No inconsistent corner radiuses.
+- No unnecessary visual clutter.
+
+Use a consistent spacing and radius system throughout the app.
+
+Every screen should look intentionally designed.
+
+3. MULTIPLE COMPLETE DESIGN MODES
+
+Add a dedicated Appearance section in Settings.
+
+Include these selectable themes:
+
+1. Liquid Glass — translucent iOS-inspired aesthetic.
+2. Soft Minimal — clean, spacious, simple design.
+3. Cozy Pastel — warm, gentle pastel surfaces.
+4. Midnight — sophisticated dark interface.
+5. Paper & Journal — notebook-inspired aesthetic.
+6. Aurora — subtle gradients and atmospheric backgrounds.
+7. Neo Minimal — modern monochromatic design.
+8. Classic iOS — clean iOS-inspired interface.
+
+Each mode must have its own:
+- Background design.
+- Card appearance.
+- Navigation design.
+- Button styles.
+- Typography treatment.
+- Surface effects.
+- Shadows and borders.
+- Widget appearance.
+- Animation personality.
+
+Changing a mode must update the entire application consistently.
+
+4. ADVANCED COLOR CUSTOMIZATION
+
+Allow users to personalize the application's appearance.
+
+Features:
+- Custom accent color.
+- Background color.
+- Card color.
+- Primary text color.
+- Secondary text color.
+- Custom gradient backgrounds.
+- Light mode.
+- Dark mode.
+- System default mode.
+- Custom color palettes.
+- Save custom themes.
+- Restore default appearance.
+
+Provide attractive preset palettes alongside manual customization.
+
+5. ADVANCED TYPOGRAPHY SYSTEM
+
+Create a dedicated Typography section.
+
+Offer multiple font personalities:
+- Modern Sans.
+- Rounded Sans.
+- Elegant Serif.
+- Editorial.
+- Minimal.
+- Handwritten / Journal.
+- Monospaced.
+
+Allow customization of:
+- Font family.
+- Heading size.
+- Body text size.
+- Small text size.
+- Font weight.
+- Letter spacing.
+- Line height.
+
+Typography must be consistent across all screens.
+
+Use appropriate font files and licensing. Include suitable fallback fonts if a font is unavailable.
+
+Provide a live preview before applying changes.
+
+6. DIFFERENT TIME DISPLAY STYLES
+
+Create a dedicated Clock & Time Appearance section.
+
+Allow users to choose:
+- 12-hour clock.
+- 24-hour clock.
+- Minimal digital clock.
+- Large editorial clock.
+- Elegant serif clock.
+- Compact clock.
+- Flip-clock-inspired visual.
+- Analog clock-inspired widget.
+- Minimal date and time combination.
+
+Allow:
+- Show/hide seconds.
+- Show/hide date.
+- Custom date format.
+- Week starting day.
+- Custom time display style on the home screen.
+
+These are visual preferences and must not change the actual scheduling logic.
+
+7. HOME SCREEN CUSTOMIZATION
+
+Allow users to personalize their dashboard.
+
+Features:
+- Rearrange dashboard sections.
+- Show/hide widgets.
+- Resize supported widgets.
+- Change card styles.
+- Customize widget backgrounds.
+- Choose between compact and spacious layouts.
+- Different dashboard layouts.
+- Custom greeting.
+- Custom clock placement.
+- Custom productivity summary.
+
+Provide multiple ready-made dashboard layouts.
+
+8. ADVANCED ANIMATIONS & MICROINTERACTIONS
+
+Animations should feel smooth, natural and polished.
+
+Implement:
+- Smooth screen transitions.
+- Subtle card entrance animations.
+- Animated progress indicators.
+- Smooth checkbox interactions.
+- Fluid navigation transitions.
+- Gentle button press feedback.
+- Smooth expanding and collapsing sections.
+- Animated theme switching.
+- Beautiful modal and bottom-sheet transitions.
+- Subtle parallax where appropriate.
+- Smooth scrolling.
+- Elegant loading animations.
+
+Performance requirements:
+- Target 60 FPS on supported devices.
+- Avoid unnecessary continuous animations.
+- Respect Android's reduced-motion settings.
+- Avoid excessive GPU usage.
+- Never sacrifice responsiveness for visual effects.
+
+9. CUSTOMIZATION PREVIEW SYSTEM
+
+Create a live customization preview.
+
+When users change themes, colors, fonts, clock styles or layouts:
+- Preview changes immediately.
+- Provide Apply and Reset options.
+- Save preferences locally.
+- Restore preferences after restarting the app.
+
+Add a theme preview gallery with attractive miniature previews.
+
+10. SETTINGS PAGE REDESIGN
+
+Organize settings into beautiful sections:
+- Appearance
+- Themes
+- Typography
+- Colors
+- Clock & Time
+- Home Screen
+- Animations
+- Notifications
+- Data & Backup
+- About Little Days
+
+At the very bottom of Settings, add a subtle signature:
+
+"Made by Om"
+
+Below or beside it, create a small elegant heart symbol.
+
+IMPORTANT: Use an actual vector-drawn heart (SVG or native vector icon), NOT a heart emoji.
+
+Make the signature minimal, elegant and understated. It should feel like a personal creator signature rather than a promotional banner.
+
+11. FINAL QUALITY REQUIREMENTS
+
+Before considering the redesign complete:
+- Inspect every screen.
+- Apply the selected design mode consistently.
+- Fix inconsistent spacing and alignment.
+- Ensure typography remains readable.
+- Test theme switching.
+- Test persistence after restarting.
+- Test all customization controls.
+- Ensure offline functionality remains intact.
+- Ensure existing productivity features continue working.
+- Optimize animations for Android devices.
+
+Do not create fake settings that do nothing.
+
+Every visible customization option must actually work.
+
+Do not remove existing features to accommodate the redesign.
+
+The final result should feel like a polished, premium, carefully crafted productivity application.
+
+DESIGN PHILOSOPHY:
+
+Little Days should feel peaceful, personal, expressive and beautiful.
+
+Not another generic productivity dashboard.
+
+A place where people enjoy spending their everyday moments.
+
+EXTRA FEATURE — THEME STUDIO
+
+Add a Theme Studio where users can combine design modes, colors, fonts and visual styles into their own themes.
+
+Example combinations:
+- Liquid Glass + Lavender.
+- Soft Minimal + Ivory.
+- Midnight + Electric Blue.
+- Paper Journal + Warm Beige.
+- Cozy Pastel + Peach.
+
+Users must be able to preview, save, rename, apply and reset their custom themes.
+
+TECHNICAL IMPLEMENTATION NOTE
+
+Implement a centralized theme/design-token system. Do not hardcode colors, typography, radii, spacing or component styles separately in individual screens. All screens and components must respond consistently to the selected theme.
+
+Persist user preferences locally so customization survives app restarts and works offline.
+
+Before finishing, verify that every theme and customization option is functional, accessible, readable and performant.
